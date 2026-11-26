@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +28,7 @@ import {
 } from "../../mfk-mobile/lib/push-registration.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+const requireFromHere = createRequire(import.meta.url);
 const appJson = JSON.parse(readFileSync(join(root, "artifacts/mfk-mobile/app.json"), "utf8"));
 const appConfig = readFileSync(join(root, "artifacts/mfk-mobile/app.config.js"), "utf8");
 const eas = JSON.parse(readFileSync(join(root, "artifacts/mfk-mobile/eas.json"), "utf8"));
@@ -54,6 +56,25 @@ function supabaseJwt(overrides = {}) {
   });
 }
 
+function loadMobileAppConfig(mfkEnv) {
+  const configPath = join(root, "artifacts/mfk-mobile/app.config.js");
+  const prevEnv = process.env.EXPO_PUBLIC_MFK_ENV;
+  const prevSkip = process.env.MFK_SKIP_LOCAL_CONFIG_PLUGINS;
+  process.env.MFK_SKIP_LOCAL_CONFIG_PLUGINS = "1";
+  if (mfkEnv == null) delete process.env.EXPO_PUBLIC_MFK_ENV;
+  else process.env.EXPO_PUBLIC_MFK_ENV = mfkEnv;
+  delete requireFromHere.cache[configPath];
+  try {
+    return requireFromHere(configPath);
+  } finally {
+    if (prevEnv === undefined) delete process.env.EXPO_PUBLIC_MFK_ENV;
+    else process.env.EXPO_PUBLIC_MFK_ENV = prevEnv;
+    if (prevSkip === undefined) delete process.env.MFK_SKIP_LOCAL_CONFIG_PLUGINS;
+    else process.env.MFK_SKIP_LOCAL_CONFIG_PLUGINS = prevSkip;
+    delete requireFromHere.cache[configPath];
+  }
+}
+
 test("production bundle id stays on com.mfk.diagnostics", () => {
   assert.equal(appJson.expo.ios.bundleIdentifier, "com.mfk.diagnostics");
   assert.match(appConfig, /com\.mfk\.diagnostics\.uat/);
@@ -61,6 +82,22 @@ test("production bundle id stays on com.mfk.diagnostics", () => {
   assert.equal(eas.build["testflight-uat"].env.MFK_PUSH_SEND_ENABLED, "false");
   assert.equal(eas.build.uat.env.EXPO_PUBLIC_API_BASE_URL, "https://mofk-uat-api.onrender.com");
   assert.equal(eas.build.uat.env.EXPO_PUBLIC_MFK_UAT_SUPABASE_REF, "nbuqxtasvqdnallukbyx");
+});
+
+test("UAT uses iOS build number 21 while production stays on 6", () => {
+  assert.equal(appJson.expo.version, "1.0.0");
+  assert.equal(appJson.expo.ios.buildNumber, "6");
+  assert.equal(eas.build["testflight-uat"].autoIncrement, false);
+  assert.equal(eas.build.production.autoIncrement, true);
+  assert.equal(eas.build["testflight-uat"].env.MFK_PUSH_SEND_ENABLED, "false");
+  const uat = loadMobileAppConfig("uat");
+  const production = loadMobileAppConfig(undefined);
+  assert.equal(uat.ios.bundleIdentifier, "com.mfk.diagnostics.uat");
+  assert.equal(uat.ios.buildNumber, "21");
+  assert.equal(uat.version, "1.0.0");
+  assert.equal(production.ios.bundleIdentifier, "com.mfk.diagnostics");
+  assert.equal(production.ios.buildNumber, "6");
+  assert.equal(production.version, "1.0.0");
 });
 
 test("Expo alert payload has sound, badge, schema, and allowlisted route", () => {
