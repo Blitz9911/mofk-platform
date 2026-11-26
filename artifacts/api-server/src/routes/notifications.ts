@@ -12,6 +12,11 @@ import {
   sendSelfTestPush,
   upsertPushToken,
 } from "../services/notification-orchestrator";
+import {
+  ensureCatalogServiceSchedulesForUser,
+  getServiceNotificationCoverage,
+} from "../services/notification-service-schedules";
+import { shouldCreateSchedulesOnPreferencePatch } from "../services/notification-preference-policy.mjs";
 import { cronSecretFromRequest, runDueNotificationScan } from "../services/notification-due-job";
 import { verifyCronSecret } from "../services/notification-policy.mjs";
 import { categoryForType, sanitizeActionUrl } from "../services/notification-destinations.mjs";
@@ -81,6 +86,10 @@ router.patch("/notifications/read-all", async (req, res): Promise<void> => {
 });
 
 router.post("/devices/push-token", requireAuth, async (req, res): Promise<void> => {
+  if (typeof req.body?.userId === "string" && req.body.userId !== req.userId) {
+    res.status(403).json({ error: "recipient_override_forbidden" });
+    return;
+  }
   const token = typeof req.body?.token === "string" ? req.body.token : "";
   const result = await upsertPushToken({
     userId: req.userId,
@@ -119,6 +128,10 @@ router.post("/notifications/push-receipts", requireAuth, async (req, res): Promi
 });
 
 router.post("/notifications/self-test", requireAuth, async (req, res): Promise<void> => {
+  if (typeof req.body?.userId === "string" && req.body.userId !== req.userId) {
+    res.status(403).json({ error: "recipient_override_forbidden" });
+    return;
+  }
   const result = await sendSelfTestPush(req.userId);
   if (!result.ok) {
     res.status(result.status).json({ error: result.error });
@@ -128,14 +141,23 @@ router.post("/notifications/self-test", requireAuth, async (req, res): Promise<v
 });
 
 router.get("/notifications/preferences", requireAuth, async (req, res): Promise<void> => {
-  const [prefs, rules] = await Promise.all([
+  const [prefs, rules, coverage] = await Promise.all([
     getNotificationPreferences(req.userId),
     getNotificationRules(req.userId),
+    getServiceNotificationCoverage(req.userId),
   ]);
-  res.json({ ...prefs, rules });
+  res.json({ ...prefs, rules, coverage });
+});
+
+router.post("/notifications/cover-all-services", requireAuth, async (req, res): Promise<void> => {
+  const schedules = await ensureCatalogServiceSchedulesForUser(req.userId);
+  const coverage = await getServiceNotificationCoverage(req.userId);
+  const prefs = await getNotificationPreferences(req.userId);
+  res.json({ ok: true, preferences: prefs, schedules, coverage });
 });
 
 router.patch("/notifications/preferences", requireAuth, async (req, res): Promise<void> => {
+  const coverAllServices = req.body?.coverAllServices === true;
   const saved = await saveNotificationPreferences(req.userId, {
     pushEnabled: boolField(req.body?.pushEnabled),
     maintenanceEnabled: boolField(req.body?.maintenanceEnabled),
@@ -146,8 +168,19 @@ router.patch("/notifications/preferences", requireAuth, async (req, res): Promis
     subscriptionsEnabled: boolField(req.body?.subscriptionsEnabled),
     quietHoursStart: intField(req.body?.quietHoursStart),
     quietHoursEnd: intField(req.body?.quietHoursEnd),
+    coverAllServices,
   });
-  res.json(saved);
+  let schedules = null;
+  if (
+    shouldCreateSchedulesOnPreferencePatch({
+      coverAllServices,
+      pushEnabled: typeof saved.pushEnabled === "boolean" ? saved.pushEnabled : undefined,
+    })
+  ) {
+    schedules = await ensureCatalogServiceSchedulesForUser(req.userId);
+  }
+  const coverage = await getServiceNotificationCoverage(req.userId);
+  res.json({ ...saved, schedules, coverage });
 });
 
 router.patch("/notifications/:id/read", async (req, res): Promise<void> => {

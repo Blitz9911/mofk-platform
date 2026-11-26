@@ -11,6 +11,7 @@ import {
 } from "@workspace/db";
 import { computeScheduleStatus } from "./maintenance-recommendations.mjs";
 import { enqueueNotification } from "./notification-orchestrator";
+import { ensureCatalogServiceSchedulesForVehicle } from "./notification-service-schedules";
 import { actionUrlForType, isClosedStatus, notificationTypeForRecommendation } from "./notification-policy.mjs";
 import {
   documentReminderAlert,
@@ -34,6 +35,14 @@ export async function runDueNotificationScan() {
   let skipped = 0;
 
   for (const vehicle of vehicles) {
+    try {
+      await ensureCatalogServiceSchedulesForVehicle({
+        vehicleId: vehicle.id,
+        odometerKm: vehicle.odometerKm,
+      });
+    } catch (err) {
+      logger.warn({ err, vehicleId: vehicle.id }, "catalog service schedule ensure skipped");
+    }
     const [schedule, recs, dtcs] = await Promise.all([
       db.select().from(maintenanceTable).where(eq(maintenanceTable.vehicleId, vehicle.id)),
       db.select().from(recommendationsTable).where(eq(recommendationsTable.vehicleId, vehicle.id)),

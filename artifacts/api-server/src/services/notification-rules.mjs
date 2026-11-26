@@ -9,6 +9,19 @@ export const DEFAULT_NOTIFICATION_RULES = {
   odometerDiscrepancyKm: 1000,
   quietHoursStart: null,
   quietHoursEnd: null,
+  enabledServices: {
+    oil_change: true,
+    tire_rotation: true,
+    brake_inspection: true,
+    battery_check: true,
+    air_filter: true,
+    transmission_fluid: true,
+    coolant_flush: true,
+    spark_plugs: true,
+    timing_belt: true,
+    wheel_alignment: true,
+    ac_service: true,
+  },
 };
 
 export const DOCUMENT_KINDS = {
@@ -26,6 +39,10 @@ export function mergeNotificationRules(overrides = {}) {
   return {
     ...DEFAULT_NOTIFICATION_RULES,
     ...overrides,
+    enabledServices:
+      overrides.enabledServices && typeof overrides.enabledServices === "object"
+        ? overrides.enabledServices
+        : DEFAULT_NOTIFICATION_RULES.enabledServices,
     maintenanceKmThresholds: km.length ? [...new Set(km)].sort((a, b) => b - a) : DEFAULT_NOTIFICATION_RULES.maintenanceKmThresholds,
     maintenanceDaysBefore: Array.isArray(overrides.maintenanceDaysBefore)
       ? overrides.maintenanceDaysBefore.map(Number).filter((n) => Number.isFinite(n))

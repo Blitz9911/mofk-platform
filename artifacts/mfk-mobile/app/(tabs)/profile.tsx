@@ -33,8 +33,10 @@ import {
   enableAppNotifications,
   getNotificationPermission,
   getNotificationsEnabled,
+  openOsNotificationSettings,
   osNotificationsAvailable,
 } from "@/lib/app-notifications";
+import { describeNotificationUiState } from "@/lib/notification-preference-policy.mjs";
 import { isDeviceBindingEnabled } from "@/src/obd/binding/feature-flags";
 
 const PLAN_LABELS: Record<string, string> = {
@@ -165,7 +167,7 @@ function NotificationsToggleRow() {
   const colors = useColors();
   const queryClient = useQueryClient();
   const accent = "#EC4899";
-  const { data: enabled = true } = useQuery({
+  const { data: enabled = false } = useQuery({
     queryKey: ["notification-pref"],
     queryFn: getNotificationsEnabled,
   });
@@ -175,13 +177,13 @@ function NotificationsToggleRow() {
   });
   const [saving, setSaving] = useState(false);
   const osReady = osNotificationsAvailable();
-  const description = !enabled
-    ? "التنبيهات موقوفة"
-    : osReady && permission?.granted
-      ? "تنبيهات النظام مفعلة"
-      : osReady && permission?.status === "denied"
-        ? "مرفوضة من إعدادات الجهاز — فعّلها من إعدادات الآيفون"
-        : "التنبيهات داخل التطبيق مفعلة";
+  const ui = describeNotificationUiState({
+    globalEnabled: enabled === true,
+    permissionGranted: permission?.granted === true,
+    permissionStatus: permission?.status || "undetermined",
+    tokenRegistered: false,
+  });
+  const description = osReady ? ui.label : enabled ? "مفعّلة داخل التطبيق فقط على هذا الجهاز" : "التنبيهات موقوفة";
 
   const toggle = async (next: boolean) => {
     if (saving) return;
@@ -209,7 +211,11 @@ function NotificationsToggleRow() {
       if (!result.granted) {
         Alert.alert(
           "صلاحية التنبيهات",
-          "اسمح لتطبيق مفك بإرسال التنبيهات من إعدادات الجهاز حتى توصلك على شاشة القفل.",
+          "اسمح لتطبيق مفك بإرسال التنبيهات من إعدادات الآيفون حتى توصلك والصوت والشارة حتى والجهاز مقفل.",
+          [
+            { text: "لاحقًا", style: "cancel" },
+            { text: "فتح الإعدادات", onPress: () => { void openOsNotificationSettings(); } },
+          ],
         );
       }
     } finally {

@@ -116,17 +116,25 @@ export async function fetchExpoReceipts(ticketIds, options = {}) {
   return { skipped: false, receipts: payload.data && typeof payload.data === "object" ? payload.data : {} };
 }
 
-export function buildExpoMessage({ token, type, notificationId, actionUrl }) {
+export function buildExpoMessage({ token, type, notificationId, actionUrl, badge = 1, entityId = null }) {
   const copy = lockScreenCopy(type);
+  const count = Number.isFinite(badge) && badge > 0 ? Math.min(99, Math.round(badge)) : 1;
+  const route = actionUrl || "/(tabs)";
   return {
     to: token,
     sound: "default",
     title: copy.title,
     body: copy.body,
+    badge: count,
+    priority: "high",
+    channelId: "mofk",
     data: {
+      schemaVersion: 1,
       notificationId,
-      actionUrl: actionUrl || "/(tabs)",
       type,
+      entityId,
+      route,
+      actionUrl: route,
     },
   };
 }

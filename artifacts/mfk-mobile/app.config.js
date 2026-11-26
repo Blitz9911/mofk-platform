@@ -4,10 +4,15 @@ const isUat = process.env.EXPO_PUBLIC_MFK_ENV === "uat";
 const skipLocalPluginResolution = process.env.MFK_SKIP_LOCAL_CONFIG_PLUGINS === "1";
 const expo = base.expo;
 const plugins = isUat
-  ? expo.plugins.filter((plugin) => {
-      const pluginName = Array.isArray(plugin) ? plugin[0] : plugin;
-      return pluginName !== "./plugins/with-carplay.js";
-    })
+  ? expo.plugins
+      .filter((plugin) => {
+        const pluginName = Array.isArray(plugin) ? plugin[0] : plugin;
+        return pluginName !== "./plugins/with-carplay.js";
+      })
+      .map((plugin) => {
+        const pluginName = Array.isArray(plugin) ? plugin[0] : plugin;
+        return pluginName === "expo-notifications" ? "./plugins/with-notifications.js" : plugin;
+      })
   : expo.plugins;
 
 module.exports = {

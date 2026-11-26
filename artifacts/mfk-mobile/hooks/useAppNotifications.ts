@@ -5,17 +5,29 @@ import { AppState } from "react-native";
 
 import { useAuth } from "@/context/AuthContext";
 import {
-  consumeLastNotificationResponse,
+  clearLastNotificationResponse,
+  consumePendingNotificationRoute,
+  getNotificationPermission,
   getNotificationsEnabled,
   osNotificationsAvailable,
+  peekLastNotificationResponse,
+  peekPendingNotificationRoute,
   registerExpoPushToken,
-  requestNotificationPermission,
+  rememberPendingNotificationRoute,
+  setAppBadgeCount,
+  subscribeForegroundNotifications,
   subscribePushTokenChanges,
   unregisterExpoPushToken,
   subscribeNotificationTaps,
   syncOsNotifications,
   type AppNotificationItem,
 } from "@/lib/app-notifications";
+import {
+  beginNotificationIntake,
+  claimNotificationNavigation,
+  endNotificationIntake,
+  safePendingRoute,
+} from "@/lib/notification-intake.mjs";
 import { toSafeMobileRoute } from "@/lib/notification-destinations.mjs";
 
 async function fetchNotifications() {
@@ -31,12 +43,6 @@ async function fetchNotifications() {
   if (data && Array.isArray(data.items)) return data.items as AppNotificationItem[];
   return [];
 }
-
-function toMobileRoute(actionUrl?: string | null) {
-  return toSafeMobileRoute(actionUrl);
-}
-
-let consumedLaunchResponse = false;
 
 export function useAppNotifications() {
   const { user } = useAuth();
@@ -57,27 +63,38 @@ export function useAppNotifications() {
   });
 
   useEffect(() => {
+    let cancelled = false;
     const previous = previousUserId.current;
     previousUserId.current = user?.userId;
-    if (previous && previous !== user?.userId) {
-      void unregisterExpoPushToken();
-      queryClient.removeQueries({ queryKey: ["notifications"] });
-      queryClient.removeQueries({ queryKey: ["notifications-inbox"] });
-    }
-    if (!user || enabledQuery.data !== true) return;
-    if (!osNotificationsAvailable()) return;
-    void requestNotificationPermission().then((permission) => {
-      if (permission.granted) void registerExpoPushToken();
-    });
+
+    const syncRegistration = async () => {
+      if (previous && previous !== user?.userId) {
+        await unregisterExpoPushToken();
+        queryClient.removeQueries({ queryKey: ["notifications"] });
+        queryClient.removeQueries({ queryKey: ["notifications-inbox"] });
+        await setAppBadgeCount(0);
+      }
+      if (cancelled) return;
+      if (!user || enabledQuery.data !== true) return;
+      if (!osNotificationsAvailable()) return;
+      const permission = await getNotificationPermission();
+      if (permission.granted) await registerExpoPushToken();
+    };
+
+    void syncRegistration();
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") void registerExpoPushToken();
+      if (state !== "active" || !user || enabledQuery.data !== true) return;
+      void getNotificationPermission().then((permission) => {
+        if (permission.granted) void registerExpoPushToken();
+      });
     });
     const removeTokenListener = subscribePushTokenChanges();
     return () => {
+      cancelled = true;
       sub.remove();
       removeTokenListener();
     };
-  }, [user, enabledQuery.data]);
+  }, [user, enabledQuery.data, queryClient]);
 
   useEffect(() => {
     if (!user || enabledQuery.data !== true) return;
@@ -86,35 +103,66 @@ export function useAppNotifications() {
   }, [user, enabledQuery.data, notificationsQuery.data]);
 
   useEffect(() => {
-    if (!user) return;
-
-    void consumeLastNotificationResponse().then((opened) => {
-      if (!opened || consumedLaunchResponse) return;
-      consumedLaunchResponse = true;
-      if (opened.notificationId && !opened.notificationId.startsWith("maintenance-") && !opened.notificationId.startsWith("mofk-enabled-")) {
-        void fetch(`/api/notifications/${encodeURIComponent(opened.notificationId)}/read`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-        });
+    const openIfAllowed = async (raw: { actionUrl?: string; notificationId?: string } | null, options?: { fromPending?: boolean }) => {
+      const nav = safePendingRoute(raw);
+      if (!nav) return;
+      if (!user) {
+        await rememberPendingNotificationRoute(nav);
+        return;
       }
-      router.push(toMobileRoute(opened.actionUrl) as never);
-    });
-
-    return subscribeNotificationTaps((actionUrl, notificationId) => {
-      if (notificationId && !notificationId.startsWith("maintenance-") && !notificationId.startsWith("mofk-enabled-")) {
-        void fetch(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
+      const claimed = claimNotificationNavigation(nav);
+      if (!claimed.ok) {
+        if (options?.fromPending) await consumePendingNotificationRoute();
+        return;
+      }
+      if (options?.fromPending) await consumePendingNotificationRoute();
+      if (nav.notificationId && !nav.notificationId.startsWith("maintenance-") && !nav.notificationId.startsWith("mofk-enabled-")) {
+        void fetch(`/api/notifications/${encodeURIComponent(nav.notificationId)}/read`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
         }).then(() => {
           queryClient.setQueryData<AppNotificationItem[]>(["notifications"], (current) =>
             (current ?? []).map((item) =>
-              item.id === notificationId ? { ...item, isRead: true } : item,
+              item.id === nav.notificationId ? { ...item, isRead: true } : item,
             ),
           );
         });
       }
+      router.push(toSafeMobileRoute(nav.actionUrl) as never);
+    };
 
-      router.push(toMobileRoute(actionUrl) as never);
+    const drain = async () => {
+      if (!beginNotificationIntake()) return;
+      try {
+        const cold = await peekLastNotificationResponse();
+        if (cold) {
+          await openIfAllowed(cold);
+          await clearLastNotificationResponse();
+          return;
+        }
+        if (!user) return;
+        const pending = await peekPendingNotificationRoute();
+        if (!pending) return;
+        await openIfAllowed(pending, { fromPending: true });
+      } finally {
+        endNotificationIntake();
+      }
+    };
+
+    void drain();
+
+    const removeTaps = subscribeNotificationTaps((actionUrl, notificationId) => {
+      void openIfAllowed({ actionUrl, notificationId });
     });
+    const removeForeground = subscribeForegroundNotifications(() => {
+      if (!user) return;
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      void queryClient.invalidateQueries({ queryKey: ["notifications-inbox"] });
+    });
+
+    return () => {
+      removeTaps();
+      removeForeground();
+    };
   }, [user, router, queryClient]);
 }

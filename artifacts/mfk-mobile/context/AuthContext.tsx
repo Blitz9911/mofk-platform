@@ -87,6 +87,13 @@ export function AuthProvider({
   }, []);
 
   const logout = useCallback(async () => {
+    try {
+      const { setAppBadgeCount, unregisterExpoPushToken } = await import("@/lib/app-notifications");
+      await unregisterExpoPushToken();
+      await setAppBadgeCount(0);
+    } catch {
+      /* logout continues even if token cleanup is offline */
+    }
     setUser(null);
     setAuthTokenGetter(null);
 

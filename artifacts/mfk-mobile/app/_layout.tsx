@@ -23,6 +23,7 @@ import { LocaleProvider } from "@/context/LocaleContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { useColors } from "@/hooks/useColors";
 import "@/lib/supabase-api-bridge";
+import { IosPushPermissionPrompt } from "@/components/IosPushPermissionPrompt";
 import { useAppNotifications } from "@/hooks/useAppNotifications";
 import { useObdTelemetrySync } from "@/src/obd";
 import { ToastProvider } from "@/components/Toast";
@@ -69,7 +70,12 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   const segments = useSegments();
 
   if (isLoading) {
-    return <SplashView />;
+    return (
+      <>
+        <NotificationHost />
+        <SplashView />
+      </>
+    );
   }
 
   const inAuthScreen = AUTH_SCREENS.includes(segments[0] as string);
@@ -77,17 +83,28 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   const inOnboardingScreen = ONBOARDING_SCREENS.includes(segments[0] as string);
 
   if (!user && !inAuthScreen) {
-    return <Redirect href="/welcome" />;
+    return (
+      <>
+        <NotificationHost />
+        <Redirect href="/welcome" />
+      </>
+    );
   }
 
   if (user && inAuthScreen && !inOnboardingScreen) {
-    return <Redirect href="/" />;
+    return (
+      <>
+        <NotificationHost />
+        <Redirect href="/" />
+      </>
+    );
   }
 
   return (
     <>
       {user ? <ObdTelemetrySyncHost /> : null}
-      {user ? <NotificationHost /> : null}
+      <NotificationHost />
+      {user ? <IosPushPermissionPrompt /> : null}
       {children}
     </>
   );
@@ -162,6 +179,7 @@ function RootLayoutNav() {
       <Stack.Screen name="recommendation-detail" options={cardScreenOptions} />
       <Stack.Screen name="subscription" options={cardScreenOptions} />
       <Stack.Screen name="profile-edit" options={cardScreenOptions} />
+      <Stack.Screen name="notification-settings" options={cardScreenOptions} />
       <Stack.Screen name="my-orders" options={cardScreenOptions} />
       <Stack.Screen name="order-device" options={cardScreenOptions} />
       <Stack.Screen name="device-binding" options={cardScreenOptions} />

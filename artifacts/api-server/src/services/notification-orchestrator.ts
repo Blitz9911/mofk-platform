@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import {
   db,
   devicePushTokensTable,
@@ -25,6 +25,7 @@ import { sanitizeActionUrl } from "./notification-destinations.mjs";
 import { mergeNotificationRules } from "./notification-rules.mjs";
 import { buildExpoMessage, fetchExpoReceipts, sendExpoPushMessages } from "./expo-push.mjs";
 import { logger } from "../lib/logger";
+import { applyPreferencePatch } from "./notification-preference-policy.mjs";
 
 const defaultPrefs = {
   pushEnabled: true,
@@ -196,12 +197,26 @@ export async function dispatchPush(notificationId: string) {
     return { sent: 0, reason: "no_device" };
   }
 
+  const unreadRows = await db
+    .select({ id: notificationsTable.id })
+    .from(notificationsTable)
+    .where(
+      and(
+        eq(notificationsTable.userId, row.userId),
+        eq(notificationsTable.isRead, false),
+        isNull(notificationsTable.supersededAt),
+      ),
+    );
+  const badge = Math.max(1, unreadRows.length);
+
   const messages = tokens.map((tokenRow) =>
     buildExpoMessage({
       token: tokenRow.token,
       type: row.type,
       notificationId: row.id,
       actionUrl: row.actionUrl,
+      entityId: row.vehicleId,
+      badge,
     }),
   );
 
@@ -334,6 +349,7 @@ export async function refreshPushReceipts(userId: string) {
     .select({
       id: notificationDeliveriesTable.id,
       ticketId: notificationDeliveriesTable.ticketId,
+      tokenId: notificationDeliveriesTable.tokenId,
     })
     .from(notificationDeliveriesTable)
     .innerJoin(notificationsTable, eq(notificationsTable.id, notificationDeliveriesTable.notificationId))
@@ -359,6 +375,16 @@ export async function refreshPushReceipts(userId: string) {
         receiptCheckedAt: new Date(),
       })
       .where(eq(notificationDeliveriesTable.id, row.id));
+    if (receipt.invalid && row.tokenId) {
+      await db
+        .update(devicePushTokensTable)
+        .set({
+          disabledAt: new Date(),
+          lastError: receipt.errorMessage == null ? "DeviceNotRegistered" : String(receipt.errorMessage),
+          updatedAt: new Date(),
+        })
+        .where(eq(devicePushTokensTable.id, row.tokenId));
+    }
   }
   return {
     ok: true as const,
@@ -403,6 +429,7 @@ export async function upsertPushToken(input: {
   if (!isExpoPushToken(token)) {
     return { ok: false as const, error: "invalid_expo_push_token" };
   }
+  await disablePushTokenForOtherUsers(input.userId, token);
   const [existing] = await db
     .select()
     .from(devicePushTokensTable)
@@ -457,11 +484,28 @@ export async function supersedeNotifications(userId: string, types: string[], so
   return { superseded: ids.length };
 }
 
-export async function disablePushToken(userId: string, token: string) {
+async function disablePushTokenForOtherUsers(userId: string, token: string) {
+  await db
+    .update(devicePushTokensTable)
+    .set({
+      disabledAt: new Date(),
+      lastError: "reassigned",
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(devicePushTokensTable.token, token),
+        ne(devicePushTokensTable.userId, userId),
+        isNull(devicePushTokensTable.disabledAt),
+      ),
+    );
+}
+
+export async function disablePushToken(_userId: string, token: string) {
   await db
     .update(devicePushTokensTable)
     .set({ disabledAt: new Date(), updatedAt: new Date() })
-    .where(and(eq(devicePushTokensTable.userId, userId), eq(devicePushTokensTable.token, token)));
+    .where(eq(devicePushTokensTable.token, token));
 }
 
 export async function getNotificationPreferences(userId: string) {
@@ -498,19 +542,21 @@ export async function saveNotificationPreferences(
     subscriptionsEnabled: boolean;
     quietHoursStart: number | null;
     quietHoursEnd: number | null;
+    coverAllServices: boolean;
   }>,
 ) {
   const current = await getNotificationPreferences(userId);
+  const patched = applyPreferencePatch(current, patch);
   const next = {
-    pushEnabled: patch.pushEnabled ?? current.pushEnabled,
-    maintenanceEnabled: patch.maintenanceEnabled ?? current.maintenanceEnabled,
-    recommendationsEnabled: patch.recommendationsEnabled ?? current.recommendationsEnabled,
-    diagnosticsEnabled: patch.diagnosticsEnabled ?? current.diagnosticsEnabled,
-    documentsEnabled: patch.documentsEnabled ?? current.documentsEnabled ?? true,
-    deviceEnabled: patch.deviceEnabled ?? current.deviceEnabled ?? true,
-    subscriptionsEnabled: patch.subscriptionsEnabled ?? current.subscriptionsEnabled ?? true,
-    quietHoursStart: patch.quietHoursStart === undefined ? current.quietHoursStart ?? null : patch.quietHoursStart,
-    quietHoursEnd: patch.quietHoursEnd === undefined ? current.quietHoursEnd ?? null : patch.quietHoursEnd,
+    pushEnabled: patched.pushEnabled,
+    maintenanceEnabled: patched.maintenanceEnabled,
+    recommendationsEnabled: patched.recommendationsEnabled,
+    diagnosticsEnabled: patched.diagnosticsEnabled,
+    documentsEnabled: patched.documentsEnabled,
+    deviceEnabled: patched.deviceEnabled,
+    subscriptionsEnabled: patched.subscriptionsEnabled,
+    quietHoursStart: patched.quietHoursStart,
+    quietHoursEnd: patched.quietHoursEnd,
     unsubscribedAt: (patch.pushEnabled === false ? new Date() : null) as Date | null,
     updatedAt: new Date(),
   };

@@ -146,6 +146,41 @@ declare module "@/lib/vehicle-health-engine.mjs" {
   };
 }
 
+declare module "@/lib/notification-preference-policy.mjs" {
+  export function parseStoredNotificationEnabled(stored: unknown): boolean;
+  export function shouldCreateSchedulesOnNotificationEnable(): boolean;
+  export function shouldCreateSchedulesOnPreferencePatch(input?: {
+    coverAllServices?: boolean;
+    pushEnabled?: boolean;
+  }): boolean;
+  export function shouldWritePreferencesOnSettingsOpen(): boolean;
+  export function settingsPageReadPath(): { method: string; path: string };
+  export function applyPreferencePatch(
+    current?: Record<string, unknown>,
+    patch?: Record<string, unknown>,
+  ): Record<string, unknown>;
+  export function describeNotificationUiState(input?: {
+    globalEnabled?: boolean;
+    permissionGranted?: boolean;
+    permissionStatus?: string;
+    tokenRegistered?: boolean;
+  }): {
+    key: string;
+    globalEnabled: boolean;
+    permissionGranted: boolean;
+    permissionStatus: string;
+    tokenRegistered: boolean;
+    lockScreenWorking: boolean;
+    pretendsWorking: boolean;
+    label: string;
+  };
+  export function notificationsAreWorking(input?: {
+    globalEnabled?: boolean;
+    permissionGranted?: boolean;
+    tokenRegistered?: boolean;
+  }): boolean;
+}
+
 declare module "@/lib/qa-write-guards.mjs" {
   export function isUnknownColumnError(error: unknown): boolean;
   export function isMissingTableError(error: unknown): boolean;

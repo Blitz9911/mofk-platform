@@ -71,6 +71,45 @@ declare module "*.mjs" {
   export function isAllowedActionUrl(url: string | null | undefined): boolean;
   export function categoryForType(type: string): string;
   export function mergeNotificationRules(overrides?: Record<string, unknown>): Record<string, unknown>;
+  export function planCatalogServiceSchedules(input?: Record<string, unknown>): Array<{
+    action: "insert" | "fill" | "keep";
+    id?: string;
+    serviceType: string;
+    serviceTypeAr: string;
+    intervalKm: number | null;
+    intervalDays: number | null;
+    estimatedCost: number | null;
+    lastDoneKm: number | null;
+    lastDoneAt: string | Date | null;
+    nextDueKm: number | null;
+    nextDueAt: string | Date | null;
+    status: string;
+  }>;
+  export function defaultEnabledServices(overrides?: Record<string, unknown>): Record<string, boolean>;
+  export function applyPreferencePatch(
+    current?: Record<string, unknown>,
+    patch?: Record<string, unknown>,
+  ): {
+    pushEnabled: boolean;
+    maintenanceEnabled: boolean;
+    recommendationsEnabled: boolean;
+    diagnosticsEnabled: boolean;
+    documentsEnabled: boolean;
+    deviceEnabled: boolean;
+    subscriptionsEnabled: boolean;
+    quietHoursStart: number | null;
+    quietHoursEnd: number | null;
+  };
+  export function describeNotificationUiState(input?: Record<string, unknown>): Record<string, unknown>;
+  export function notificationsAreWorking(input?: Record<string, unknown>): boolean;
+  export function shouldWritePreferencesOnSettingsOpen(): boolean;
+  export function settingsPageReadPath(): { method: string; path: string };
+  export function parseStoredNotificationEnabled(stored: unknown): boolean;
+  export function shouldCreateSchedulesOnNotificationEnable(): boolean;
+  export function shouldCreateSchedulesOnPreferencePatch(input?: {
+    coverAllServices?: boolean;
+    pushEnabled?: boolean;
+  }): boolean;
   export function maintenanceThresholdAlert(input: Record<string, unknown>): Record<string, unknown> | null;
   export function documentReminderAlert(input: Record<string, unknown>): Record<string, unknown> | null;
   export function subscriptionReminderAlert(input: Record<string, unknown>): Record<string, unknown> | null;
@@ -117,6 +156,8 @@ declare module "*.mjs" {
     type: string;
     notificationId: string;
     actionUrl?: string | null;
+    badge?: number;
+    entityId?: string | null;
   }): Record<string, unknown>;
   export function isExpoPushToken(token: unknown): boolean;
   export function authorizeNotificationDestination(input: {

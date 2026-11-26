@@ -30,6 +30,8 @@ const ALLOWED_PREFIXES = [
   "/device-binding",
   "/notifications",
   "/notification-settings",
+  "/fuel",
+  "/diagnostics",
 ];
 
 export function actionUrlForType(type) {
@@ -38,8 +40,11 @@ export function actionUrlForType(type) {
 
 export function isAllowedActionUrl(url) {
   if (!url || typeof url !== "string") return false;
-  if (/^https?:/i.test(url) || url.includes("://") || url.includes("\\")) return false;
-  const clean = url.replace(/^\/app/, "") || "/(tabs)";
+  const trimmed = url.trim();
+  if (/^(javascript|data|file|intent):/i.test(trimmed)) return false;
+  if (trimmed.includes("\\") || trimmed.includes("..") || trimmed.startsWith("//")) return false;
+  if (/^https?:/i.test(trimmed) || trimmed.includes("://")) return false;
+  const clean = trimmed.replace(/^\/app/, "") || "/(tabs)";
   return ALLOWED_PREFIXES.some((prefix) => clean === prefix || clean.startsWith(`${prefix}?`) || clean.startsWith(`${prefix}/`));
 }
 

@@ -1,9 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
-import { shouldPersistPushToken } from "@/lib/push-registration.mjs";
+import { Linking, NativeModules, Platform, TurboModuleRegistry } from "react-native";
+import { canRegisterPushForSession, shouldPersistPushToken, shouldRetryPendingUnregister } from "@/lib/push-registration.mjs";
+import { extractNotificationNavigation } from "@/lib/notification-payload.mjs";
+import { parseStoredNotificationEnabled } from "@/lib/notification-preference-policy.mjs";
+import { authApi } from "@/lib/supabase";
 
 const ENABLED_KEY = "mfk-notifications-enabled";
 const PRESENTED_KEY = "mfk-notifications-presented";
+const PENDING_ROUTE_KEY = "mfk-pending-notification-route";
+const PENDING_UNREGISTER_KEY = "mfk-pending-push-unregister";
+const PROMPT_AT_KEY = "mfk-push-permission-prompt-at";
 const CHANNEL_ID = "mofk";
 
 export type AppNotificationItem = {
@@ -59,6 +65,7 @@ type NotificationsNative = {
       notification: {
         request: {
           content: { data?: Record<string, unknown> };
+          trigger?: { payload?: Record<string, unknown> };
         };
       };
     }) => void,
@@ -66,13 +73,24 @@ type NotificationsNative = {
   addPushTokenListener?: (
     listener: () => void,
   ) => { remove: () => void };
+  addNotificationReceivedListener?: (
+    listener: (notification: {
+      request: {
+        content: { data?: Record<string, unknown>; badge?: number };
+        trigger?: { payload?: Record<string, unknown> };
+      };
+    }) => void,
+  ) => { remove: () => void };
   getLastNotificationResponseAsync?: () => Promise<{
     notification: {
       request: {
         content: { data?: Record<string, unknown> };
+        trigger?: { payload?: Record<string, unknown> };
       };
     };
   } | null>;
+  clearLastNotificationResponseAsync?: () => Promise<void>;
+  setBadgeCountAsync?: (count: number) => Promise<void>;
   getExpoPushTokenAsync?: (options?: { projectId?: string }) => Promise<{ data?: string }>;
   AndroidImportance?: { HIGH?: number; DEFAULT?: number };
 };
@@ -131,8 +149,7 @@ export function osNotificationsAvailable() {
 
 export async function getNotificationsEnabled() {
   const stored = await AsyncStorage.getItem(ENABLED_KEY);
-  if (stored == null) return true;
-  return stored === "1" || stored === "true";
+  return parseStoredNotificationEnabled(stored);
 }
 
 export async function setNotificationsEnabled(enabled: boolean) {
@@ -241,6 +258,114 @@ function easProjectId() {
   }
 }
 
+export async function setAppBadgeCount(count: number) {
+  const native = loadNative();
+  if (!native?.setBadgeCountAsync) return;
+  await native.setBadgeCountAsync(Math.max(0, Math.round(count)));
+}
+
+export async function rememberPendingNotificationRoute(route: {
+  actionUrl: string;
+  notificationId?: string;
+}) {
+  await AsyncStorage.setItem(PENDING_ROUTE_KEY, JSON.stringify(route));
+}
+
+export async function peekPendingNotificationRoute() {
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_ROUTE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { actionUrl?: string; notificationId?: string };
+    if (!parsed?.actionUrl) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function consumePendingNotificationRoute() {
+  const parsed = await peekPendingNotificationRoute();
+  if (!parsed) return null;
+  await AsyncStorage.removeItem(PENDING_ROUTE_KEY);
+  return parsed;
+}
+
+async function rememberPendingUnregister(token: string) {
+  await AsyncStorage.setItem(
+    PENDING_UNREGISTER_KEY,
+    JSON.stringify({ tokenTail: token.length >= 8 ? token.slice(-4) : "", token, at: new Date().toISOString() }),
+  );
+}
+
+async function clearPendingUnregister() {
+  await AsyncStorage.removeItem(PENDING_UNREGISTER_KEY);
+}
+
+export async function flushPendingPushUnregister(headers: Record<string, string>) {
+  const raw = await AsyncStorage.getItem(PENDING_UNREGISTER_KEY);
+  if (!raw) return { ok: true as const, pending: false };
+  let token = "";
+  try {
+    token = String(JSON.parse(raw)?.token || "");
+  } catch {
+    await clearPendingUnregister();
+    return { ok: true as const, pending: false };
+  }
+  if (!token) {
+    await clearPendingUnregister();
+    return { ok: true as const, pending: false };
+  }
+  try {
+    const response = await fetch("/api/devices/push-token", {
+      method: "DELETE",
+      headers,
+      body: JSON.stringify({ token }),
+    });
+    if (response.ok) {
+      await clearPendingUnregister();
+      return { ok: true as const, pending: false };
+    }
+    if (
+      shouldRetryPendingUnregister({ status: response.status }) ||
+      response.status === 401 ||
+      response.status === 403
+    ) {
+      return { ok: false as const, pending: true, reason: "offline_unregister_pending" };
+    }
+    await clearPendingUnregister();
+    return { ok: true as const, pending: false };
+  } catch {
+    return { ok: false as const, pending: true, reason: "offline_unregister_pending" };
+  }
+}
+
+export async function markPushPermissionPromptSeen() {
+  await AsyncStorage.setItem(PROMPT_AT_KEY, new Date().toISOString());
+}
+
+export async function shouldOfferPushPermissionPrompt() {
+  const enabled = await getNotificationsEnabled();
+  if (!enabled) return false;
+  const permission = await getNotificationPermission();
+  if (permission.granted || permission.status === "unavailable") return false;
+  try {
+    const last = await AsyncStorage.getItem(PROMPT_AT_KEY);
+    if (!last) return true;
+    const then = new Date(last).getTime();
+    return Number.isFinite(then) && Date.now() - then > 7 * 24 * 60 * 60 * 1000;
+  } catch {
+    return true;
+  }
+}
+
+export async function openOsNotificationSettings() {
+  try {
+    await Linking.openSettings();
+  } catch {
+    /* settings UI is best-effort */
+  }
+}
+
 export async function presentLocalNotification(item: {
   id: string;
   title: string;
@@ -303,6 +428,7 @@ export async function syncOsNotifications(items: AppNotificationItem[]) {
   }
 
   await rememberPresentedIds([...presented]);
+  await setAppBadgeCount(items.filter((item) => !item.isRead).length);
 }
 
 export async function presentActivationNotice() {
@@ -322,25 +448,49 @@ export function subscribeNotificationTaps(
 
   ensureHandler(native);
   const subscription = native.addNotificationResponseReceivedListener((response) => {
-    const data = response.notification.request.content.data ?? {};
-    const actionUrl = typeof data.actionUrl === "string" ? data.actionUrl : "/(tabs)";
-    const notificationId =
-      typeof data.notificationId === "string" ? data.notificationId : undefined;
-    onOpen(actionUrl, notificationId);
+    const nav = extractNotificationNavigation(
+      response.notification.request.content,
+      response.notification.request.trigger,
+    );
+    onOpen(nav.actionUrl, nav.notificationId);
   });
 
   return () => subscription.remove();
 }
 
-export async function consumeLastNotificationResponse() {
+export function subscribeForegroundNotifications(onReceived: () => void) {
+  const native = loadNative();
+  if (!native?.addNotificationReceivedListener) return () => undefined;
+  ensureHandler(native);
+  const subscription = native.addNotificationReceivedListener(() => onReceived());
+  return () => subscription.remove();
+}
+
+export async function peekLastNotificationResponse() {
   const native = loadNative();
   if (!native?.getLastNotificationResponseAsync) return null;
   const response = await native.getLastNotificationResponseAsync();
-  const data = response?.notification.request.content.data ?? {};
-  const actionUrl = typeof data.actionUrl === "string" ? data.actionUrl : null;
-  const notificationId = typeof data.notificationId === "string" ? data.notificationId : undefined;
-  if (!actionUrl && !notificationId) return null;
-  return { actionUrl: actionUrl || "/(tabs)", notificationId };
+  if (!response) return null;
+  return extractNotificationNavigation(
+    response.notification.request.content,
+    response.notification.request.trigger,
+  );
+}
+
+export async function clearLastNotificationResponse() {
+  const native = loadNative();
+  try {
+    await native?.clearLastNotificationResponseAsync?.();
+  } catch {
+    /* older native builds omit this helper */
+  }
+}
+
+export async function consumeLastNotificationResponse() {
+  const nav = await peekLastNotificationResponse();
+  if (!nav) return null;
+  await clearLastNotificationResponse();
+  return nav;
 }
 
 const REGISTER_DIAG_KEY = "mfk-push-register-diag";
@@ -374,6 +524,12 @@ export async function registerExpoPushToken() {
     await AsyncStorage.setItem(REGISTER_DIAG_KEY, JSON.stringify({ ok: false, reason: "denied", at: new Date().toISOString() }));
     return { ok: false as const, reason: "denied" };
   }
+  const accessToken = await authApi.getAccessToken().catch(() => null);
+  const sessionGate = canRegisterPushForSession({ accessToken });
+  if (!sessionGate.ok) {
+    await AsyncStorage.setItem(REGISTER_DIAG_KEY, JSON.stringify({ ok: false, reason: sessionGate.reason, at: new Date().toISOString() }));
+    return { ok: false as const, reason: sessionGate.reason };
+  }
   try {
     const projectId = easProjectId();
     if (!projectId) {
@@ -388,9 +544,14 @@ export async function registerExpoPushToken() {
     }
     const previous = await AsyncStorage.getItem("mfk-expo-push-token");
     const renewed = Boolean(previous && previous !== token);
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    };
+    await flushPendingPushUnregister(headers);
     const response = await fetch("/api/devices/push-token", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         token,
         platform: Platform.OS,
@@ -430,35 +591,64 @@ export function subscribePushTokenChanges(onRefresh?: (result: Awaited<ReturnTyp
 }
 
 export async function unregisterExpoPushToken() {
+  const token = await AsyncStorage.getItem("mfk-expo-push-token");
+  if (!token) return { ok: true as const, pending: false };
+  const accessToken = await authApi.getAccessToken().catch(() => null);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   try {
-    const token = await AsyncStorage.getItem("mfk-expo-push-token");
-    if (!token) return;
-    await fetch("/api/devices/push-token", {
+    const response = await fetch("/api/devices/push-token", {
       method: "DELETE",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ token }),
     });
+    if (response.ok || response.status === 401 || response.status === 403) {
+      await AsyncStorage.removeItem("mfk-expo-push-token");
+      await clearPendingUnregister();
+      return { ok: true as const, pending: false };
+    }
+    if (shouldRetryPendingUnregister({ status: response.status })) {
+      await rememberPendingUnregister(token);
+      await AsyncStorage.removeItem("mfk-expo-push-token");
+      return { ok: false as const, pending: true, reason: "offline_unregister_pending" };
+    }
     await AsyncStorage.removeItem("mfk-expo-push-token");
+    return { ok: true as const, pending: false };
   } catch {
-    /* Keep disable local even if the server is unreachable. */
+    await rememberPendingUnregister(token);
+    await AsyncStorage.removeItem("mfk-expo-push-token");
+    return { ok: false as const, pending: true, reason: "offline_unregister_pending" };
   }
+}
+
+export async function coverAllServiceNotifications() {
+  const response = await fetch("/api/notifications/cover-all-services", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload?.error || "تعذر تغطية خدمات التنبيه.");
+  }
+  return payload;
 }
 
 export async function enableAppNotifications() {
   await setNotificationsEnabled(true);
   const permission = await requestNotificationPermission();
+  try {
+    await fetch("/api/notifications/preferences", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pushEnabled: true }),
+    });
+  } catch {
+    /* local pref still applies if the server is unreachable */
+  }
   if (permission.granted) {
     const registration = await registerExpoPushToken();
     if (registration.ok) await presentActivationNotice();
-    try {
-      await fetch("/api/notifications/preferences", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pushEnabled: true }),
-      });
-    } catch {
-      /* inbox + local pref still apply */
-    }
   }
   return permission;
 }
