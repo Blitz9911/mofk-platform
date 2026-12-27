@@ -64,6 +64,9 @@ export function canRegisterPushForSession({
   const jwtEmail = claimValue(payload, "email") || String(email || "");
   const jwtPhone = claimValue(payload, "phone") || String(phone || "");
   if (/mofk\.local/i.test(jwtEmail) || /mofk\.local/i.test(jwtPhone)) {
+    if (process.env.EXPO_PUBLIC_MFK_ENV === "uat") {
+      return { ok: true, reason: "uat_mock_session" };
+    }
     return { ok: false, reason: "local_otp_forbidden" };
   }
 

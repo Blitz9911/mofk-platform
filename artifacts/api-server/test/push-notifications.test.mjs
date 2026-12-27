@@ -24,6 +24,37 @@ import {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 
+test("lock screen catalog matches activation copy and required types", () => {
+  const probe = lockScreenCopy("push_probe");
+  assert.equal(probe.title, "تم تفعيل تنبيهات مفك");
+  assert.equal(probe.body, "بننبّهك على الصيانة القريبة والتنبيهات داخل الحساب.");
+  for (const type of [
+    "uat_self_test",
+    "maintenance_upcoming",
+    "maintenance_overdue",
+    "maintenance_completed",
+    "dtc_new",
+    "dtc_reappeared",
+    "document_insurance",
+    "document_registration",
+    "document_inspection",
+    "odometer_review",
+    "subscription_expired",
+    "subscription_renewal",
+    "subscription_activated",
+    "subscription_payment_failed",
+    "obd_pair_success",
+    "obd_pair_error",
+    "recommendation_new",
+    "recommendation_priority",
+  ]) {
+    const copy = lockScreenCopy(type);
+    assert.ok(copy.title);
+    assert.ok(copy.body);
+    assert.doesNotMatch(`${copy.title} ${copy.body}`, /لوحة|VIN|هيونداي|كامري/);
+  }
+});
+
 test("lock screen copy never includes vehicle identity", () => {
   for (const type of [
     "maintenance_upcoming",
@@ -111,6 +142,9 @@ test("UAT probe stays off in production env", () => {
   assert.equal(isUatPushProbeEnabled({ MFK_UAT_PUSH_PROBE: "true", MFK_ENV: "uat" }), true);
   assert.equal(isUatPushProbeEnabled({ MFK_UAT_PUSH_PROBE: "false" }), false);
   assert.equal(preferenceAllowsType({ pushEnabled: true }, "push_probe"), true);
+  assert.equal(preferenceAllowsType({ pushEnabled: true }, "uat_self_test"), true);
+  assert.equal(preferenceAllowsType({ pushEnabled: true, deviceEnabled: true }, "obd_pair_success"), true);
+  assert.equal(preferenceAllowsType({ pushEnabled: true, maintenanceEnabled: true }, "maintenance_completed"), true);
 });
 
 test("secrets and tokens are masked in diagnostics helpers", () => {
@@ -176,7 +210,7 @@ test("expo message payload stays generic", () => {
     notificationId: "nid",
     actionUrl: "/dtc",
   });
-  assert.equal(message.title, "تنبيه من مفك");
+  assert.equal(message.title, "فيه ملاحظة في فحص سيارتك");
   assert.doesNotMatch(message.body, /P0300|كمري/);
   assert.equal(message.data.actionUrl, "/dtc");
 });

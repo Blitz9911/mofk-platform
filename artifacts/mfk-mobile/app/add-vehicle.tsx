@@ -3,14 +3,14 @@ import { useRouter } from "expo-router";
 import {
   getListVehiclesQueryKey,
   useCreateVehicle,
+  useListVehicles,
+  useUpdateVehicle,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -25,6 +25,11 @@ import { useToast } from "@/components/Toast";
 import { useColors } from "@/hooks/useColors";
 import { rowDir } from "@/lib/layout";
 import { smoothBack } from "@/lib/navigation";
+import {
+  buildAddVehicleDraft,
+  findVehicleByVin,
+  readingFromVehicleInfo,
+} from "@/lib/obd-vehicle-fill.mjs";
 import { useObdConnection } from "@/src/obd";
 
 /* ── Brand / Model data (identical to web) ───────────────── */
@@ -113,194 +118,137 @@ function parsePlate(value: string) {
   };
 }
 
+function buildPlateValue(letters: string[], digits: string[]) {
+  return [letters.filter(Boolean).join(" "), digits.filter(Boolean).join("")]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+}
+
 function PlateInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const colors = useColors();
-
-  const letterRefs = useRef<Array<TextInput | null>>([]);
-  const digitRefs = useRef<Array<TextInput | null>>([]);
+  const hiddenInput = useRef<TextInput>(null);
+  const [focused, setFocused] = useState(false);
   const { letters, digits } = parsePlate(value || "");
-
-  const buildValue = (ltrs: string[], dgts: string[]) =>
-    [ltrs.filter(Boolean).join(" "), dgts.filter(Boolean).join("")]
-      .filter(Boolean)
-      .join(" ")
-      .trim();
-
-  const focusBox = (visualIndex: number) => {
-    if (visualIndex < 0 || visualIndex > 6) return;
-    setTimeout(() => {
-      const target =
-        visualIndex < 4 ? digitRefs.current[visualIndex] : letterRefs.current[visualIndex - 4];
-      target?.focus();
-    }, 80);
-  };
-
-  const updateBox = (globalIndex: number, nextValue: string) => {
-    const nextLetters = [...letters];
-    const nextDigits = [...digits];
-
-    if (globalIndex < 3) {
-      nextLetters[globalIndex] = nextValue;
-    } else {
-      nextDigits[globalIndex - 3] = nextValue;
-    }
-
-    onChange(buildValue(nextLetters, nextDigits));
-  };
-
-  const handleLetter = (idx: number, char: string) => {
-    const raw = char.slice(-1);
-
-    if (!raw) {
-      updateBox(idx, "");
-      return;
-    }
-
-    if (!/[\u0600-\u06FFa-zA-Z]/.test(raw)) return;
-
-    updateBox(idx, normalizeLetter(raw));
-    if (idx < 2) focusBox(5 + idx);
-  };
-
-  const handleDigit = (idx: number, char: string) => {
-    const rawDigits = normalizeDigit(char).replace(/[^0-9]/g, "");
-    const raw = rawDigits.slice(-1);
-
-    if (!raw) {
-      updateBox(idx + 3, "");
-      return;
-    }
-
-    const nextDigits = [...digits];
-    const incoming = rawDigits.slice(0, 4 - idx).split("");
-    incoming.forEach((digit, offset) => {
-      nextDigits[idx + offset] = digit;
-    });
-
-    onChange(buildValue(letters, nextDigits));
-    focusBox(Math.min(idx + incoming.length, 4));
-  };
-
-  const handleKey = (visualIndex: number, key: string) => {
-    if (key !== "Backspace") return;
-
-    const currentValue =
-      visualIndex < 4 ? digits[visualIndex] : letters[visualIndex - 4];
-
-    if (currentValue) {
-      if (visualIndex < 4) updateBox(visualIndex + 3, "");
-      else updateBox(visualIndex - 4, "");
-      focusBox(Math.max(visualIndex - 1, 0));
-      return;
-    }
-
-    if (visualIndex > 0) {
-      const previous = visualIndex - 1;
-      if (previous < 4) updateBox(previous + 3, "");
-      else updateBox(previous - 4, "");
-      focusBox(previous);
-    }
-  };
-
-  const Box = ({
-    visualIndex, val, onInput, setRef, hint, isLetter,
-  }: {
-    visualIndex: number;
-    val: string;
-    onInput: (v: string) => void;
-    setRef: (input: TextInput | null) => void;
-    hint: string;
-    isLetter?: boolean;
-  }) => (
-    <TextInput
-      ref={setRef}
-      value={val}
-      maxLength={isLetter ? 1 : 4}
-      onChangeText={onInput}
-      onKeyPress={(event) => handleKey(visualIndex, event.nativeEvent.key)}
-      keyboardType={isLetter ? "default" : "number-pad"}
-      blurOnSubmit={false}
-      selectTextOnFocus
-      placeholder={hint}
-      placeholderTextColor={colors.mutedForeground}
-      style={[
-        plateStyles.box,
-        {
-          backgroundColor: colors.background,
-          borderColor: val ? colors.primary : colors.border,
-          color: val ? colors.foreground : colors.mutedForeground,
-        },
-      ]}
-    />
-  );
-
-  const hasContent = letters.some(Boolean) || digits.some(Boolean);
+  const composed = `${digits.join("")}${letters.join("")}`;
+  const filled = digits.filter(Boolean).length + letters.filter(Boolean).length;
+  const activeIndex = Math.min(filled, 6);
   const previewDigits = digits.filter(Boolean).join("") || "1111";
   const previewLetters = letters.filter(Boolean).join(" ") || "أ ب ج";
 
+  const handleChange = (text: string) => {
+    const parsed = parsePlate(text);
+    onChange(buildPlateValue(parsed.letters, parsed.digits));
+  };
+
+  const Cell = ({ val, index, hint }: { val: string; index: number; hint: string }) => {
+    const active = focused && index === activeIndex;
+    return (
+      <View
+        style={[
+          plateStyles.box,
+          {
+            backgroundColor: colors.background,
+            borderColor: val || active ? colors.primary : colors.border,
+          },
+        ]}
+      >
+        <Text
+          style={[
+            plateStyles.boxText,
+            { color: val ? colors.foreground : colors.mutedForeground },
+          ]}
+        >
+          {val || hint}
+        </Text>
+      </View>
+    );
+  };
+
   return (
     <View style={{ gap: 12 }}>
-      <View style={plateStyles.boxRow}>
-        {[0, 1, 2, 3].map((i) => (
-          <Box
-            key={`d${i}`}
-            val={digits[i] || ""}
-            visualIndex={i}
-            onInput={(v) => handleDigit(i, v)}
-            setRef={(input) => {
-              digitRefs.current[i] = input;
-            }}
-            hint={String(i + 1)}
-          />
-        ))}
-        <View style={[plateStyles.divider, { backgroundColor: colors.border }]} />
-        {[0, 1, 2].map((i) => (
-          <Box
-            key={`l${i}`}
-            val={letters[i] || ""}
-            visualIndex={i + 4}
-            onInput={(v) => handleLetter(i, v)}
-            setRef={(input) => {
-              letterRefs.current[i] = input;
-            }}
-            hint="أ"
-            isLetter
-          />
-        ))}
-      </View>
-
-      {/* KSA Plate visual preview — matches web exactly */}
-      {hasContent && (
-        <View style={plateStyles.plate}>
-          {/* Numbers — left side */}
-          <View style={plateStyles.numCell}>
-            <Text style={plateStyles.numText}>{previewDigits}</Text>
-            <Text style={plateStyles.subText}>{previewDigits}</Text>
-          </View>
-          {/* Vertical separator */}
-          <View style={plateStyles.plateSep} />
-          {/* Letters — middle */}
-          <View style={plateStyles.letterCell}>
-            <Text style={plateStyles.letterText}>{previewLetters}</Text>
-            <Text style={plateStyles.subText}>{previewLetters}</Text>
-          </View>
-          {/* Green KSA badge — rightmost */}
-          <View style={plateStyles.ksaBadge}>
-            <Text style={plateStyles.ksaAr}>السعودية</Text>
-            <Text style={plateStyles.ksaEn}>KSA</Text>
-          </View>
+      <Pressable onPress={() => hiddenInput.current?.focus()} style={plateStyles.boxRow}>
+        <View pointerEvents="none" style={plateStyles.boxRowInner}>
+          {[0, 1, 2, 3].map((i) => (
+            <Cell key={`d${i}`} val={digits[i] || ""} index={i} hint={String(i + 1)} />
+          ))}
+          <View style={[plateStyles.divider, { backgroundColor: colors.border }]} />
+          {[0, 1, 2].map((i) => (
+            <Cell key={`l${i}`} val={letters[i] || ""} index={i + 4} hint="أ" />
+          ))}
         </View>
-      )}
+        <TextInput
+          ref={hiddenInput}
+          value={composed}
+          onChangeText={handleChange}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          autoCorrect={false}
+          autoCapitalize="characters"
+          caretHidden
+          maxLength={12}
+          blurOnSubmit={false}
+          showSoftInputOnFocus
+          importantForAutofill="no"
+          style={plateStyles.hiddenInput}
+        />
+      </Pressable>
+
+      <View style={plateStyles.plate}>
+        <View style={plateStyles.numCell}>
+          <Text style={plateStyles.numText}>{previewDigits}</Text>
+          <Text style={plateStyles.subText}>{previewDigits}</Text>
+        </View>
+        <View style={plateStyles.plateSep} />
+        <View style={plateStyles.letterCell}>
+          <Text style={plateStyles.letterText}>{previewLetters}</Text>
+          <Text style={plateStyles.subText}>{previewLetters}</Text>
+        </View>
+        <View style={plateStyles.ksaBadge}>
+          <Text style={plateStyles.ksaAr}>السعودية</Text>
+          <Text style={plateStyles.ksaEn}>KSA</Text>
+        </View>
+      </View>
     </View>
   );
 }
 
 const plateStyles = StyleSheet.create({
-  boxRow: { flexDirection: "row", direction: "ltr", alignItems: "center", justifyContent: "center", gap: 6 },
+  boxRow: {
+    flexDirection: "row",
+    direction: "ltr",
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  boxRowInner: {
+    flexDirection: "row",
+    direction: "ltr",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
   box: {
-    width: 42, height: 52, textAlign: "center",
-    fontSize: 20, fontFamily: "Inter_700Bold",
-    borderRadius: 12, borderWidth: 1.5,
+    width: 42,
+    height: 52,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  boxText: {
+    fontSize: 20,
+    fontFamily: "Inter_700Bold",
+    textAlign: "center",
+  },
+  hiddenInput: {
+    height: 1,
+    opacity: 0,
+    position: "absolute",
+    width: 1,
+    color: "#111",
+    direction: "ltr",
+    fontSize: 20,
   },
   divider: { width: 1, height: 28, marginHorizontal: 6 },
   /* Plate visual */
@@ -359,6 +307,8 @@ export default function AddVehicleScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const createVehicle = useCreateVehicle();
+  const updateVehicle = useUpdateVehicle();
+  const { data: vehicles = [] } = useListVehicles();
   const obd = useObdConnection();
 
   const [makeKey, setMakeKey] = useState<string>("");
@@ -373,11 +323,37 @@ export default function AddVehicleScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [picker, setPicker] = useState<PickerCfg>(null);
+  const [obdFilled, setObdFilled] = useState(false);
+  const dirty = useRef({ make: false, model: false, year: false, odometer: false, vin: false });
+
+  const liveOdometer = obd.liveReadings?.["01A6"]?.value;
 
   useEffect(() => {
-    const liveVin = obd.vehicleInfo?.vin?.trim();
-    if (liveVin && !vin.trim()) setVin(liveVin);
-  }, [obd.vehicleInfo?.vin, vin]);
+    const reading = readingFromVehicleInfo(obd.vehicleInfo, obd.liveReadings);
+    const draft = buildAddVehicleDraft(reading, CAR_BRANDS);
+    if (!draft.makeKey && !draft.vin && !draft.odometerKm && !draft.year) return;
+
+    if (!dirty.current.vin && draft.vin) setVin((current) => current.trim() ? current : draft.vin);
+    if (!dirty.current.make && draft.makeKey) {
+      setMakeKey((current) => {
+        if (current) return current;
+        setMakeOther(draft.makeOther);
+        return draft.makeKey;
+      });
+    }
+    if (!dirty.current.model && draft.model) {
+      setModel((current) => {
+        if (current.trim()) return current;
+        setModelOther(draft.modelOther);
+        return draft.model;
+      });
+    }
+    if (!dirty.current.year && draft.year) setYear(draft.year);
+    if (!dirty.current.odometer && draft.odometerKm) {
+      setOdometerKm((current) => (current.trim() ? current : draft.odometerKm));
+    }
+    setObdFilled(true);
+  }, [obd.vehicleInfo, liveOdometer]);
 
   const makeLabel = useMemo(() => {
     if (!makeKey) return "";
@@ -414,29 +390,31 @@ export default function AddVehicleScreen() {
   const handleSubmit = () => {
     if (!validate()) return;
     const odo = parseInt(odometerKm, 10);
-    createVehicle.mutate(
-      {
-        data: {
-          make: makeLabel.trim(),
-          model: model.trim(),
-          year,
-          fuelType,
-          plateNumber: plateNumber.trim(),
-          odometerKm: Number.isFinite(odo) ? odo : undefined,
-          vin: vin.trim() || undefined,
-        },
+    const payload = {
+      make: makeLabel.trim(),
+      model: model.trim(),
+      year,
+      fuelType,
+      plateNumber: plateNumber.trim(),
+      odometerKm: Number.isFinite(odo) ? odo : undefined,
+      vin: vin.trim() || undefined,
+    };
+    const existing = findVehicleByVin(vehicles, payload.vin);
+    const onDone = {
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: getListVehiclesQueryKey() });
+        showToast("تم حفظ المركبة في حسابك");
+        smoothBack(router);
       },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListVehiclesQueryKey() });
-          showToast("تمت إضافة السيارة");
-          smoothBack(router);
-        },
-        onError: (err: any) => {
-          Alert.alert("خطأ", err?.message || "تعذرت إضافة المركبة. حاول مرة أخرى.");
-        },
+      onError: (err: any) => {
+        Alert.alert("خطأ", err?.message || "تعذرت إضافة المركبة. حاول مرة أخرى.");
       },
-    );
+    };
+    if (existing?.id) {
+      updateVehicle.mutate({ vehicleId: existing.id, data: payload }, onDone);
+      return;
+    }
+    createVehicle.mutate({ data: payload }, onDone);
   };
 
   const fieldStyle = (hasError?: boolean) => [
@@ -469,23 +447,30 @@ export default function AddVehicleScreen() {
       <View style={[styles.header, { paddingTop: insets.top + 8, borderBottomColor: colors.border, flexDirection: rowDir }]}>
         <View style={styles.headerTitles}>
           <ArabicText style={[styles.headerTitle, { color: colors.foreground }]}>إضافة مركبة</ArabicText>
-          <ArabicText style={[styles.headerSub, { color: colors.mutedForeground }]}>بيانات أساسية لمراقبة المركبة</ArabicText>
+          <ArabicText style={[styles.headerSub, { color: colors.mutedForeground }]}>
+            {obdFilled ? "عبّينا المتوفر من القطعة — أكمل رقم اللوحة وأي ناقص" : "بيانات أساسية لمراقبة المركبة"}
+          </ArabicText>
         </View>
         <Pressable onPress={() => smoothBack(router)} hitSlop={10} style={styles.backBtn}>
-          <Ionicons name="close" size={24} color={colors.foreground} />
+          <Ionicons name="chevron-back" size={26} color={colors.foreground} />
         </Pressable>
       </View>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={12}
-      >
         <ScrollView
-          contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 14 }}
-          keyboardShouldPersistTaps="handled"
+          style={{ flex: 1 }}
+          contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 14 }}
+          keyboardShouldPersistTaps="always"
+          keyboardDismissMode="interactive"
+          automaticallyAdjustKeyboardInsets
           showsVerticalScrollIndicator={false}
         >
+          {obdFilled ? (
+            <View style={[styles.section, { backgroundColor: `${colors.primary}14`, borderColor: `${colors.primary}55` }]}>
+              <ArabicText style={[styles.label, { color: colors.foreground }]}>
+                عبّينا الشركة والموديل والسنة والممشى من القطعة إن وُجدت. رقم اللوحة لازم، وأي خانة فاضية عبّها يدويًا.
+              </ArabicText>
+            </View>
+          ) : null}
           <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
             {makeKey === "other" ? (
               <View style={styles.row}>
@@ -500,7 +485,7 @@ export default function AddVehicleScreen() {
                 <View style={fieldStyle(!!errors.make)}>
                   <TextInput
                     value={makeOther}
-                    onChangeText={setMakeOther}
+                    onChangeText={(t) => { dirty.current.make = true; setMakeOther(t); }}
                     placeholder="اكتب اسم الشركة"
                     placeholderTextColor={colors.mutedForeground}
                     style={[styles.fieldText, { color: colors.foreground, padding: 0, flex: 1 }]}
@@ -514,7 +499,15 @@ export default function AddVehicleScreen() {
                 () => setPicker({
                   title: "اختر الشركة",
                   options: Object.entries(CAR_BRANDS).map(([k, b]) => ({ value: k, label: b.label })),
-                  onSelect: (v) => { setMakeKey(v); setMakeOther(""); setModel(""); setModelOther(false); setErrors((e) => ({ ...e, make: "" })); },
+                  onSelect: (v) => {
+                    dirty.current.make = true;
+                    dirty.current.model = true;
+                    setMakeKey(v);
+                    setMakeOther("");
+                    setModel("");
+                    setModelOther(false);
+                    setErrors((e) => ({ ...e, make: "" }));
+                  },
                 }),
                 true, errors.make,
               )
@@ -535,7 +528,7 @@ export default function AddVehicleScreen() {
                 <View style={fieldStyle(!!errors.model)}>
                   <TextInput
                     value={model}
-                    onChangeText={(t) => { setModel(t); if (t) setErrors((e) => ({ ...e, model: "" })); }}
+                    onChangeText={(t) => { dirty.current.model = true; setModel(t); if (t) setErrors((e) => ({ ...e, model: "" })); }}
                     placeholder="اكتب اسم الموديل"
                     placeholderTextColor={colors.mutedForeground}
                     style={[styles.fieldText, { color: colors.foreground, padding: 0, flex: 1 }]}
@@ -556,6 +549,7 @@ export default function AddVehicleScreen() {
                       { value: "__other__", label: "أخرى (اكتب يدوياً)" },
                     ],
                     onSelect: (v) => {
+                      dirty.current.model = true;
                       if (v === "__other__") { setModelOther(true); setModel(""); }
                       else { setModel(v); setErrors((e) => ({ ...e, model: "" })); }
                     },
@@ -570,7 +564,7 @@ export default function AddVehicleScreen() {
               () => setPicker({
                 title: "اختر السنة",
                 options: YEARS.map((y) => ({ value: String(y), label: String(y) })),
-                onSelect: (v) => { setYear(Number(v)); setErrors((e) => ({ ...e, year: "" })); },
+                onSelect: (v) => { dirty.current.year = true; setYear(Number(v)); setErrors((e) => ({ ...e, year: "" })); },
               }),
               true, errors.year,
             )}
@@ -616,7 +610,7 @@ export default function AddVehicleScreen() {
               <View style={fieldStyle()}>
                 <TextInput
                   value={vin}
-                  onChangeText={setVin}
+                  onChangeText={(t) => { dirty.current.vin = true; setVin(t); }}
                   placeholder="اختياري — يُملأ تلقائياً بعد التوصيل"
                   placeholderTextColor={colors.mutedForeground}
                   autoCapitalize="characters"
@@ -630,7 +624,7 @@ export default function AddVehicleScreen() {
               <View style={[fieldStyle(!!errors.odometerKm), { flexDirection: rowDir }]}>
                 <TextInput
                   value={odometerKm}
-                  onChangeText={(t) => { setOdometerKm(t); if (t) setErrors((e) => ({ ...e, odometerKm: "" })); }}
+                  onChangeText={(t) => { dirty.current.odometer = true; setOdometerKm(t); if (t) setErrors((e) => ({ ...e, odometerKm: "" })); }}
                   placeholder="45000"
                   placeholderTextColor={colors.mutedForeground}
                   keyboardType="number-pad"
@@ -645,11 +639,11 @@ export default function AddVehicleScreen() {
           <View style={[styles.actions, { flexDirection: rowDir }]}>
             <Pressable
               onPress={handleSubmit}
-              disabled={createVehicle.isPending}
-              style={[styles.submitBtn, { backgroundColor: colors.primary, opacity: createVehicle.isPending ? 0.7 : 1 }]}
+              disabled={createVehicle.isPending || updateVehicle.isPending}
+              style={[styles.submitBtn, { backgroundColor: colors.primary, opacity: createVehicle.isPending || updateVehicle.isPending ? 0.7 : 1 }]}
             >
               <Text style={styles.submitText}>
-                {createVehicle.isPending ? "جاري الإضافة..." : "إضافة المركبة"}
+                {createVehicle.isPending || updateVehicle.isPending ? "جاري الحفظ..." : "حفظ المركبة"}
               </Text>
             </Pressable>
             <Pressable
@@ -660,7 +654,6 @@ export default function AddVehicleScreen() {
             </Pressable>
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
 
       <Modal visible={!!picker} transparent animationType="slide" onRequestClose={() => setPicker(null)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setPicker(null)}>

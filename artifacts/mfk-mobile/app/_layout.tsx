@@ -143,13 +143,6 @@ function RootLayoutNav() {
     animationDuration: 260,
   } as const;
 
-  const modalScreenOptions = {
-    ...baseScreenOptions,
-    presentation: "modal",
-    animation: "slide_from_bottom",
-    animationDuration: 260,
-  } as const;
-
   return (
     <Stack screenOptions={baseScreenOptions}>
       <Stack.Screen name="(tabs)" options={{ ...baseScreenOptions, animation: "fade" }} />
@@ -163,7 +156,7 @@ function RootLayoutNav() {
       <Stack.Screen name="obd-connect" options={cardScreenOptions} />
       <Stack.Screen name="vehicle/[id]" options={cardScreenOptions} />
       <Stack.Screen name="vehicles" options={cardScreenOptions} />
-      <Stack.Screen name="add-vehicle" options={modalScreenOptions} />
+      <Stack.Screen name="add-vehicle" options={cardScreenOptions} />
       <Stack.Screen name="dtc" options={cardScreenOptions} />
       <Stack.Screen name="diagnostics" options={cardScreenOptions} />
       <Stack.Screen name="obd-diagnostics" options={cardScreenOptions} />

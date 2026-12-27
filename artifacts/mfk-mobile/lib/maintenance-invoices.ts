@@ -15,7 +15,21 @@ export type MaintenanceInvoice = {
   createdAt: string;
 };
 
-export type InvoiceDraft = Omit<MaintenanceInvoice, "logId" | "createdAt">;
+export type InvoiceDraft = Omit<MaintenanceInvoice, "logId" | "createdAt"> & {
+  base64?: string;
+};
+
+export type InvoiceOcrResult = {
+  available: boolean;
+  services: string[];
+  fields: {
+    date?: string | null;
+    workshopName?: string | null;
+    totalSar?: number | null;
+    odometerKm?: number | null;
+  } | null;
+  reason?: string;
+};
 
 async function readAll(): Promise<Record<string, MaintenanceInvoice>> {
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
@@ -41,6 +55,7 @@ function loadFileSystem(): {
   documentDirectory?: string | null;
   copyAsync?: (options: { from: string; to: string }) => Promise<void>;
   makeDirectoryAsync?: (path: string, options?: { intermediates?: boolean }) => Promise<void>;
+  readAsStringAsync?: (path: string, options?: { encoding?: string }) => Promise<string>;
 } | null {
   try {
     return require("expo-file-system/legacy");
@@ -119,7 +134,53 @@ async function fromImageResult(result: ImagePicker.ImagePickerResult): Promise<I
     uri: asset.uri,
     mime: asset.mimeType || "image/jpeg",
     kind: "image",
+    base64: asset.base64,
   };
+}
+
+async function invoiceImageBase64(draft: InvoiceDraft): Promise<string | null> {
+  if (draft.kind !== "image") return null;
+  if (draft.base64) return draft.base64.replace(/^data:[^;]+;base64,/, "");
+  const fs = loadFileSystem();
+  if (!fs?.readAsStringAsync || !draft.uri) return null;
+  try {
+    const raw = await fs.readAsStringAsync(draft.uri, { encoding: "base64" });
+    return raw || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function analyzeInvoiceDraft(draft: InvoiceDraft): Promise<InvoiceOcrResult> {
+  if (draft.kind !== "image") {
+    return { available: false, services: [], fields: null, reason: "pdf_not_ocr" };
+  }
+  const imageBase64 = await invoiceImageBase64(draft);
+  if (!imageBase64) {
+    return { available: false, services: [], fields: null, reason: "missing_image" };
+  }
+  try {
+    const response = await fetch("/api/maintenance/invoice-ocr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mimeType: draft.mime || "image/jpeg",
+        imageBase64,
+      }),
+    });
+    const payload = (await response.json().catch(() => null)) as InvoiceOcrResult | null;
+    if (!response.ok || !payload) {
+      return { available: false, services: [], fields: null, reason: "ocr_request_failed" };
+    }
+    return {
+      available: Boolean(payload.available),
+      services: Array.isArray(payload.services) ? payload.services.filter((item) => typeof item === "string") : [],
+      fields: payload.fields ?? null,
+      reason: payload.reason,
+    };
+  } catch {
+    return { available: false, services: [], fields: null, reason: "ocr_request_failed" };
+  }
 }
 
 export async function pickInvoiceImage(source: "camera" | "library") {
@@ -133,6 +194,7 @@ export async function pickInvoiceImage(source: "camera" | "library") {
       await ImagePicker.launchCameraAsync({
         mediaTypes: ["images"],
         quality: 0.7,
+        base64: true,
       }),
     );
   }
@@ -146,6 +208,7 @@ export async function pickInvoiceImage(source: "camera" | "library") {
     await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       quality: 0.7,
+      base64: true,
     }),
   );
 }

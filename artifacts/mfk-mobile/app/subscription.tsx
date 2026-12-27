@@ -20,6 +20,7 @@ import { ArabicText } from "@/components/ArabicText";
 import { useColors } from "@/hooks/useColors";
 import { rowDir } from "@/lib/layout";
 import { useAuth } from "@/context/AuthContext";
+import { presentTypedLockScreen } from "@/lib/app-notifications";
 import {
   activateAccountSubscription,
   cyclePriceSar,
@@ -29,7 +30,7 @@ import {
 type Step = "select" | "result";
 
 const TRIAL_NOTICE =
-  "تفعيل الباقة يحدّث حسابك داخل مفك فورًا. الدفع عبر المتجر غير مربوط بعد، ولن يُخصم مبلغ من البطاقة.";
+  "تجربة: الأسعار ظاهرة مثل الدفع، والتفعيل على حسابك بدون خصم من البطاقة.";
 
 function formatSar(value: number) {
   return `${new Intl.NumberFormat("ar-SA", { maximumFractionDigits: 0 }).format(value)} ر.س`;
@@ -172,6 +173,7 @@ export default function SubscriptionScreen() {
         await queryClient.invalidateQueries();
         await refreshUser();
         await refetchSubscription();
+        await presentTypedLockScreen("subscription_activated");
       })
       .catch((error) => {
         const message = error instanceof Error ? error.message : "تعذر تفعيل الباقة على الحساب.";
@@ -211,7 +213,7 @@ export default function SubscriptionScreen() {
         <View style={styles.headerText}>
           <ArabicText style={[styles.headerTitle, { color: colors.foreground }]}>الاشتراك</ArabicText>
           <ArabicText style={[styles.headerSub, { color: colors.mutedForeground }]}>
-            {step === "select" ? "اختر باقة ثم فعّلها على حسابك" : "تم تحديث الباقة"}
+            {step === "select" ? "اختر باقة وجرّب التفعيل بدون دفع" : "تم تفعيل التجربة"}
           </ArabicText>
         </View>
         <View style={{ width: 42 }} />
@@ -250,7 +252,7 @@ export default function SubscriptionScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ padding: 16, paddingBottom: tabClearance + 120, gap: 14 }}
+          contentContainerStyle={{ padding: 16, paddingBottom: tabClearance + 28, gap: 14 }}
         >
           {step === "select" ? (
             <>
@@ -358,10 +360,18 @@ export default function SubscriptionScreen() {
                 onPress={confirmTrial}
                 disabled={confirming || !canContinue}
                 accessibilityRole="button"
-                accessibilityLabel="تفعيل الباقة على الحساب"
+                accessibilityLabel="تفعيل تجريبي للباقة على الحساب"
                 style={[styles.checkoutBtn, { backgroundColor: colors.primary, opacity: confirming || !canContinue ? 0.55 : 1, marginTop: 4 }]}
               >
-                {confirming ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>تفعيل الباقة</Text>}
+                {confirming ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.primaryBtnText}>
+                    {selectedPlan && selectedPrice !== null
+                      ? `تفعيل تجريبي · ${priceLabel(selectedPrice, billingCycle)}`
+                      : "تفعيل تجريبي"}
+                  </Text>
+                )}
               </Pressable>
             </>
           ) : null}
@@ -371,12 +381,9 @@ export default function SubscriptionScreen() {
               <View style={styles.successIcon}>
                 <Ionicons name="checkmark" size={28} color="#fff" />
               </View>
-              <ArabicText style={[styles.planName, { color: colors.foreground }]}>تم تفعيل الباقة على حسابك</ArabicText>
+              <ArabicText style={[styles.planName, { color: colors.foreground }]}>تم تفعيل التجربة على حسابك</ArabicText>
               <ArabicText style={[styles.body, { color: colors.mutedForeground }]}>
-                باقة {trialResult.planNameAr} ({trialResult.billingCycle === "yearly" ? "سنوي" : "شهري"}) صارت باقتك الحالية في الملف الشخصي والرئيسية والمساعد.
-              </ArabicText>
-              <ArabicText style={[styles.body, { color: colors.mutedForeground }]}>
-                لم يُخصم مبلغ من البطاقة لأن الدفع عبر المتجر غير مربوط بعد.
+                باقة {trialResult.planNameAr} ({trialResult.billingCycle === "yearly" ? "سنوي" : "شهري"}) صارت باقتك الحالية، بدون خصم.
               </ArabicText>
               <Pressable
                 onPress={() => {
@@ -393,38 +400,6 @@ export default function SubscriptionScreen() {
           ) : null}
         </ScrollView>
       )}
-
-      {!isLoading && !plansError && plans?.length && step !== "result" ? (
-        <View
-          style={[
-            styles.bottomBar,
-            {
-              bottom: tabClearance,
-              paddingBottom: inTabs ? 14 : Math.max(insets.bottom, 12),
-              backgroundColor: isDark ? "rgba(18,18,18,0.96)" : "rgba(255,255,255,0.98)",
-              borderColor: colors.primary,
-            },
-          ]}
-        >
-          <ArabicText style={[styles.bottomLabel, { color: colors.mutedForeground }]}>
-            {selectedPlan ? `${planDisplayName(selectedPlan)} · ${priceLabel(selectedPrice, billingCycle)}` : "اختر باقة للمتابعة"}
-          </ArabicText>
-          <Pressable
-            onPress={confirmTrial}
-            disabled={confirming || !canContinue}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: confirming || !canContinue, busy: confirming }}
-            accessibilityLabel="تفعيل الباقة على الحساب"
-            style={[styles.checkoutBtn, { backgroundColor: colors.primary, opacity: confirming || !canContinue ? 0.55 : 1 }]}
-          >
-            {confirming ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.primaryBtnText}>تفعيل الباقة</Text>
-            )}
-          </Pressable>
-        </View>
-      ) : null}
     </LinearGradient>
   );
 }
@@ -484,17 +459,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#22c55e",
     alignSelf: "center",
   },
-  bottomBar: {
-    position: "absolute",
-    left: 14,
-    right: 14,
-    bottom: 10,
-    gap: 10,
-    padding: 14,
-    borderRadius: 20,
-    borderWidth: 1.4,
-  },
-  bottomLabel: { fontSize: 13, fontFamily: "Inter_600SemiBold", textAlign: "right" },
   checkoutBtn: { minHeight: 54, width: "100%", borderRadius: 16, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
   primaryBtnText: { color: "#fff", fontSize: 16, fontFamily: "Inter_700Bold" },
 });

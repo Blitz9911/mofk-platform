@@ -1,6 +1,6 @@
 import { toSafeMobileRoute } from "./notification-destinations.mjs";
 
-const DESTINATION_BY_TYPE = {
+export const DESTINATION_BY_TYPE = {
   maintenance_upcoming: "/maintenance",
   maintenance_overdue: "/maintenance",
   maintenance_completed: "/maintenance",
@@ -19,6 +19,11 @@ const DESTINATION_BY_TYPE = {
   subscription_expired: "/(tabs)/subscription-tab",
   subscription_payment_failed: "/(tabs)/subscription-tab",
   push_probe: "/(tabs)",
+  uat_self_test: "/(tabs)",
+  fuel_low: "/fuel",
+  fuel_filled: "/fuel",
+  coolant_high: "/recommendations",
+  battery_low: "/recommendations",
 };
 
 function asRecord(value) {

@@ -12,7 +12,7 @@ import {
 import { computeScheduleStatus } from "./maintenance-recommendations.mjs";
 import { enqueueNotification } from "./notification-orchestrator";
 import { ensureCatalogServiceSchedulesForVehicle } from "./notification-service-schedules";
-import { actionUrlForType, isClosedStatus, notificationTypeForRecommendation } from "./notification-policy.mjs";
+import { actionUrlForType, isClosedStatus, lockScreenCopy, notificationTypeForRecommendation } from "./notification-policy.mjs";
 import {
   documentReminderAlert,
   dtcLifecycleAlert,
@@ -77,21 +77,14 @@ export async function runDueNotificationScan() {
         skipped += 1;
         continue;
       }
-      const remainingKm = Number(alert.remainingKm);
-      const remainingLabel =
-        Number.isFinite(remainingKm) && remainingKm > 0
-          ? `باقي ${Math.round(remainingKm)} كم على موعد صيانة ${item.serviceType}.`
-          : "راجع جدول الصيانة داخل التطبيق.";
+      const copy = lockScreenCopy(String(alert.type));
       const result = await enqueueNotification({
         userId: vehicle.userId,
         vehicleId: vehicle.id,
         type: String(alert.type),
         severity: String(alert.severity),
-        titleAr: alert.type === "maintenance_overdue" ? "موعد الصيانة متأخر" : "قرب موعد صيانة سيارتك 🔧",
-        bodyAr:
-          alert.type === "maintenance_overdue"
-            ? "حسب البيانات المسجلة، تجاوزت سيارتك موعد الصيانة. راجع التفاصيل."
-            : "سيارتك اقتربت من موعد الصيانة المسجل. افتح مفك لمعرفة التفاصيل.",
+        titleAr: copy.title,
+        bodyAr: copy.body,
         actionUrl: actionUrlForType(String(alert.type)),
         sourceKey: String(alert.sourceKey),
       });
@@ -113,13 +106,14 @@ export async function runDueNotificationScan() {
         skipped += 1;
         continue;
       }
+      const recCopy = lockScreenCopy(type);
       const result = await enqueueNotification({
         userId: vehicle.userId,
         vehicleId: vehicle.id,
         type,
         severity: rec.severity ?? "info",
-        titleAr: rec.titleAr,
-        bodyAr: rec.descriptionAr,
+        titleAr: recCopy.title,
+        bodyAr: recCopy.body,
         actionUrl: actionUrlForType(type),
         sourceKey: rec.sourceKey || rec.id,
       });
@@ -138,16 +132,14 @@ export async function runDueNotificationScan() {
         skipped += 1;
         continue;
       }
+      const dtcCopy = lockScreenCopy(String(lifecycle.type));
       const result = await enqueueNotification({
         userId: vehicle.userId,
         vehicleId: vehicle.id,
         type: String(lifecycle.type),
         severity: dtc.severity ?? "warning",
-        titleAr: lifecycle.type === "dtc_reappeared" ? "رجع رمز عطل سابق" : "فيه ملاحظة في فحص سيارتك",
-        bodyAr:
-          lifecycle.type === "dtc_reappeared"
-            ? "ظهر رمز عطل سبق رصده في سيارتك. راجع نتيجة الفحص."
-            : "رصد مفك رمز عطل جديدًا يحتاج مراجعة. افتح نتيجة التشخيص.",
+        titleAr: dtcCopy.title,
+        bodyAr: dtcCopy.body,
         actionUrl: actionUrlForType(String(lifecycle.type)),
         sourceKey: String(lifecycle.sourceKey),
       });
@@ -169,13 +161,14 @@ export async function runDueNotificationScan() {
           estimated: readings[0].estimated,
         });
         if (discrepancy) {
+          const odoCopy = lockScreenCopy(String(discrepancy.type));
           const result = await enqueueNotification({
             userId: vehicle.userId,
             vehicleId: vehicle.id,
             type: String(discrepancy.type),
             severity: String(discrepancy.severity),
-            titleAr: "مراجعة قراءة العداد",
-            bodyAr: "يوجد فرق كبير بين قراءتين للعداد. راجع السجل داخل التطبيق.",
+            titleAr: odoCopy.title,
+            bodyAr: odoCopy.body,
             actionUrl: actionUrlForType(String(discrepancy.type)),
             sourceKey: String(discrepancy.sourceKey),
           });
@@ -206,16 +199,8 @@ export async function runDueNotificationScan() {
           vehicleId: vehicle.id,
           type: String(alert.type),
           severity: String(alert.severity),
-          titleAr:
-            document.kind === "insurance"
-              ? "قرب انتهاء تأمين سيارتك"
-              : document.kind === "registration"
-                ? "قرب انتهاء استمارة سيارتك"
-                : "قرب موعد الفحص الدوري",
-          bodyAr:
-            Number(alert.remainingDays) > 0
-              ? `باقي ${Number(alert.remainingDays)} يوم. التفاصيل داخل التطبيق.`
-              : "انتهت صلاحية الوثيقة المسجّلة. التفاصيل داخل التطبيق.",
+          titleAr: lockScreenCopy(String(alert.type)).title,
+          bodyAr: lockScreenCopy(String(alert.type)).body,
           actionUrl: actionUrlForType(String(alert.type)),
           sourceKey: String(alert.sourceKey),
         });
@@ -242,8 +227,8 @@ export async function runDueNotificationScan() {
         userId: subscription.userId,
         type: String(alert.type),
         severity: String(alert.severity),
-        titleAr: String(alert.type) === "subscription_expired" ? "انتهى الاشتراك" : "اقتراب تجديد الاشتراك",
-        bodyAr: "راجع حالة الباقة داخل التطبيق.",
+        titleAr: lockScreenCopy(String(alert.type)).title,
+        bodyAr: lockScreenCopy(String(alert.type)).body,
         actionUrl: actionUrlForType(String(alert.type)),
         sourceKey: `${String(alert.sourceKey)}:${subscription.id}`,
       });

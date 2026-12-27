@@ -15,11 +15,11 @@ import {
   isAnomalyDetectionEnabled,
   isApprovalLoggingEnabled,
   isHealthIntelligenceEnabled,
-  isOcrEnabled,
   isOdometerTrackingEnabled,
 } from "../lib/health-intelligence-flags";
 import { extractInvoiceFromImage } from "../services/ocr-adapter";
 import { enqueueNotification } from "../services/notification-orchestrator";
+import { notifyMaintenanceCompleted } from "../services/notification-events";
 import { explainOwnedRecommendation } from "../services/explain-owned-recommendation";
 import { logCompletedMaintenance } from "../services/recommendation-store";
 import {
@@ -305,15 +305,14 @@ router.patch("/maintenance/approvals/:id", async (req, res): Promise<void> => {
     .select()
     .from(maintenanceApprovalRequestsTable)
     .where(eq(maintenanceApprovalRequestsTable.id, row.id));
-  await enqueueNotification({
-    userId: req.userId,
-    vehicleId: row.vehicleId,
-    type: "maintenance_logged",
-    titleAr: "تم توثيق الصيانة",
-    bodyAr: "حُفظ السجل بعد تأكيدك.",
-    actionUrl: "/maintenance",
-    sourceKey: logged.log.id,
-  }).catch(() => null);
+  if (!logged.duplicate) {
+    await notifyMaintenanceCompleted({
+      userId: req.userId,
+      vehicleId: row.vehicleId,
+      serviceType: body.serviceType,
+      nextDueKm: logged.schedule?.nextDueKm ?? null,
+    });
+  }
   res.json({ approval: updated, log: logged.log });
 });
 
@@ -341,11 +340,14 @@ router.post("/ai/recommendations/:vehicleId/explain", async (req, res): Promise<
 });
 
 router.post("/maintenance/invoice-ocr", async (req, res): Promise<void> => {
-  if (!isOcrEnabled()) {
-    featureDisabled(res, "MFK_OCR_ENABLED");
-    return;
-  }
-  res.json(await extractInvoiceFromImage());
+  const body = (req.body ?? {}) as { text?: unknown; imageBase64?: unknown; mimeType?: unknown };
+  res.json(
+    await extractInvoiceFromImage({
+      text: typeof body.text === "string" ? body.text : undefined,
+      imageBase64: typeof body.imageBase64 === "string" ? body.imageBase64 : undefined,
+      mimeType: typeof body.mimeType === "string" ? body.mimeType : undefined,
+    }),
+  );
 });
 
 export default router;

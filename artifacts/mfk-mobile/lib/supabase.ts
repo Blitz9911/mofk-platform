@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 const SESSION_STORAGE_KEY = "mfk-supabase-session";
 const SUPABASE_REQUEST_TIMEOUT_MS = 15_000;
 const SUPABASE_RETRY_DELAY_MS = 650;
+export const DEV_PHONE_OTP_CODE = process.env.EXPO_PUBLIC_DEV_OTP_CODE || "123456";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -397,6 +398,20 @@ export function normalizeSaudiPhone(phone: string): string {
   return `+966${cleaned.slice(-9)}`;
 }
 
+export function isMockPhoneOtpEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_AUTH_OTP_MODE !== "sms";
+}
+
+function phoneAuthEmail(phone: string): string {
+  const digits = normalizeSaudiPhone(phone).replace(/\D/g, "");
+  return `${digits}@phone.mofk.local`;
+}
+
+function phoneAuthPassword(phone: string): string {
+  const digits = normalizeSaudiPhone(phone).replace(/\D/g, "");
+  return `MofkPhoneOtp@${digits}`;
+}
+
 function toAuthUser(
   user: SupabaseAuthUser,
   row?: UserRow | null,
@@ -433,14 +448,14 @@ async function upsertUserRow(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Prefer: "resolution=merge-duplicates,return=representation",
+        Prefer: "resolution=ignore-duplicates,return=representation",
       },
       body: JSON.stringify(profile),
     },
     accessToken,
   );
 
-  return rows?.[0] ?? null;
+  return rows?.[0] ?? (await getUserRow(user.id, accessToken));
 }
 
 async function getUserRow(
@@ -502,6 +517,10 @@ export const authApi = {
   async startPhoneLogin(phone: string): Promise<string> {
     const normalizedPhone = normalizeSaudiPhone(phone);
 
+    if (isMockPhoneOtpEnabled()) {
+      return normalizedPhone;
+    }
+
     await supabaseRequest(
         "/auth/v1/otp",
         {
@@ -522,6 +541,10 @@ export const authApi = {
   async startPhoneRegistration(phone: string): Promise<string> {
     const normalizedPhone = normalizeSaudiPhone(phone);
 
+    if (isMockPhoneOtpEnabled()) {
+      return normalizedPhone;
+    }
+
     await supabaseRequest(
         "/auth/v1/otp",
         {
@@ -541,6 +564,62 @@ export const authApi = {
 
   async verifyPhoneOtp(phone: string, token: string, mode: "login" | "register" = "login"): Promise<AuthUser> {
     const normalizedPhone = normalizeSaudiPhone(phone);
+
+    if (isMockPhoneOtpEnabled()) {
+      if (token !== DEV_PHONE_OTP_CODE) {
+        throw new Error("رمز التحقق غير صحيح. استخدم رمز الاختبار 123456.");
+      }
+
+      const email = phoneAuthEmail(normalizedPhone);
+      const password = phoneAuthPassword(normalizedPhone);
+      let payload: SupabaseAuthResponse;
+
+      try {
+        payload = await supabaseRequest<SupabaseAuthResponse>(
+          "/auth/v1/token?grant_type=password",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              email,
+              password,
+            }),
+          },
+        );
+      } catch {
+        payload = await supabaseRequest<SupabaseAuthResponse>(
+          "/auth/v1/signup",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              email,
+              password,
+              data: {
+                name: "مستخدم مفك",
+                full_name: "مستخدم مفك",
+                phone: normalizedPhone,
+              },
+            }),
+          },
+        );
+      }
+
+      const mockSession = normalizeSession(payload);
+
+      if (!mockSession) {
+        throw new Error("تعذر إنشاء جلسة الاختبار. تحقق من إعدادات Supabase Auth.");
+      }
+
+      await saveSupabaseSession(mockSession);
+      const mockRow = await getProfileRow(mockSession.user, mockSession.access_token);
+      await touchLastActiveAt(mockSession.user.id, mockSession.access_token);
+      return toAuthUser(mockSession.user, mockRow);
+    }
 
     const payload = await supabaseRequest<SupabaseAuthResponse>(
       "/auth/v1/verify",
@@ -711,7 +790,43 @@ export const authApi = {
       session.access_token,
     );
 
-    return toAuthUser(session.user, rows[0]);
+    const row = Array.isArray(rows) ? rows[0] : undefined;
+    if (!row?.id) {
+      throw new Error("تعذر حفظ الاسم في الحساب. حاول مرة أخرى.");
+    }
+
+    try {
+      await supabaseRequest(
+        "/auth/v1/user",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            data: {
+              name: payload.name,
+              full_name: payload.name,
+              phone: payload.phone,
+              city: payload.city,
+            },
+          }),
+        },
+        session.access_token,
+      );
+    } catch {
+      /* public.users is the source of truth */
+    }
+
+    return toAuthUser(
+      {
+        ...session.user,
+        user_metadata: {
+          ...(session.user.user_metadata || {}),
+          name: payload.name,
+          full_name: payload.name,
+        },
+      },
+      row,
+    );
   },
 
   async logout(): Promise<void> {

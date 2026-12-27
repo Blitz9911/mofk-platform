@@ -129,13 +129,11 @@ const PERIOD_LABELS: Record<string, string> = {
 const GRADE_LABELS: Record<string, string> = {
   "91": "91",
   "95": "95",
-  diesel: "ديزل",
 };
 
 const GRADE_COLORS: Record<string, string> = {
   "91": "bg-blue-500/10 text-blue-500 border-blue-500/20",
   "95": "bg-orange-500/10 text-orange-500 border-orange-500/20",
-  diesel: "bg-yellow-500/10 text-yellow-600 border-yellow-500/20",
 };
 
 function StatCard({
@@ -220,10 +218,9 @@ function AddFuelDialog({
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const FUEL_PRICES: Record<"91" | "95" | "diesel", string> = {
+  const FUEL_PRICES: Record<"91" | "95", string> = {
     "91": "2.18",
     "95": "2.33",
-    diesel: "1.66",
   };
 
   const [form, setForm] = useState({
@@ -232,7 +229,7 @@ function AddFuelDialog({
     totalCostSar: "",
     liters: "",
     pricePerLiterSar: FUEL_PRICES["91"],
-    fuelGrade: "91" as "91" | "95" | "diesel",
+    fuelGrade: "91" as "91" | "95",
     stationNameAr: "",
     filledAt: new Date().toISOString().slice(0, 16),
     notes: "",
@@ -262,7 +259,7 @@ function AddFuelDialog({
     }));
   };
 
-  const updateFuelGrade = (grade: "91" | "95" | "diesel") => {
+  const updateFuelGrade = (grade: "91" | "95") => {
     const fixedPrice = FUEL_PRICES[grade];
 
     setForm((current) => ({
@@ -417,7 +414,7 @@ function AddFuelDialog({
             <Label className="mb-1.5 block">نوع الوقود</Label>
 
             <div className="flex gap-2">
-              {(["91", "95", "diesel"] as const).map((grade) => (
+              {(["91", "95"] as const).map((grade) => (
                 <button
                   key={grade}
                   type="button"

@@ -13,7 +13,7 @@ const CreateFuelLogBody = z.object({
   odometerKm: z.number().int().positive(),
   liters: z.number().positive(),
   pricePerLiterSar: z.number().positive(), // client sends SAR, we convert to halalas
-  fuelGrade: z.enum(["91", "95", "diesel"]).default("91"),
+  fuelGrade: z.enum(["91", "95"]).default("91"),
   stationNameAr: z.string().max(120).optional(),
   isFull: z.boolean().default(true),
   notes: z.string().max(500).optional(),
@@ -267,6 +267,73 @@ router.post("/fuel", async (req, res): Promise<void> => {
     .where(and(eq(vehiclesTable.id, vehicleId), sql`odometer_km < ${odometerKm}`));
 
   res.status(201).json({
+    id: log.id,
+    vehicleId: log.vehicleId,
+    filledAt: log.filledAt,
+    odometerKm: log.odometerKm,
+    liters: parseFloat(log.liters as string),
+    pricePerLiterSar: halalaToSar(log.pricePerLiterHalalas),
+    totalCostSar: halalaToSar(log.totalCostHalalas),
+    fuelGrade: log.fuelGrade,
+    stationNameAr: log.stationNameAr,
+    isFull: log.isFull,
+    notes: log.notes,
+    createdAt: log.createdAt,
+  });
+});
+
+const UpdateFuelLogBody = z.object({
+  filledAt: z.string().datetime().optional(),
+  odometerKm: z.number().int().positive().optional(),
+  liters: z.number().positive().optional(),
+  fuelGrade: z.enum(["91", "95"]).optional(),
+  stationNameAr: z.string().max(120).optional().nullable(),
+  isFull: z.boolean().optional(),
+  notes: z.string().max(500).optional().nullable(),
+});
+
+function officialPetrolPrice(grade: string) {
+  return grade === "95" ? 2.33 : 2.18;
+}
+
+// ─── PATCH /api/fuel/:id ──────────────────────────────────────────────────────
+
+router.patch("/fuel/:id", async (req, res): Promise<void> => {
+  const body = UpdateFuelLogBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: body.error.message });
+    return;
+  }
+  const { id } = req.params;
+  const [existing] = await db
+    .select()
+    .from(fuelLogsTable)
+    .where(and(eq(fuelLogsTable.id, id), eq(fuelLogsTable.userId, req.userId)))
+    .limit(1);
+  if (!existing) {
+    res.status(404).json({ error: "السجل غير موجود" });
+    return;
+  }
+  const liters = body.data.liters ?? parseFloat(String(existing.liters));
+  const fuelGrade = body.data.fuelGrade ?? (existing.fuelGrade === "95" ? "95" : "91");
+  const pricePerLiterSar = officialPetrolPrice(fuelGrade);
+  const pricePerLiterHalalas = sarToHalalas(pricePerLiterSar);
+  const [log] = await db
+    .update(fuelLogsTable)
+    .set({
+      liters: liters.toString(),
+      fuelGrade,
+      odometerKm: body.data.odometerKm ?? existing.odometerKm,
+      filledAt: body.data.filledAt ? new Date(body.data.filledAt) : existing.filledAt,
+      isFull: body.data.isFull ?? existing.isFull,
+      stationNameAr: body.data.stationNameAr === undefined ? existing.stationNameAr : body.data.stationNameAr,
+      notes: body.data.notes === undefined ? existing.notes : body.data.notes,
+      pricePerLiterHalalas,
+      totalCostHalalas: Math.round(pricePerLiterHalalas * liters),
+    })
+    .where(and(eq(fuelLogsTable.id, id), eq(fuelLogsTable.userId, req.userId)))
+    .returning();
+  res.json({
     id: log.id,
     vehicleId: log.vehicleId,
     filledAt: log.filledAt,

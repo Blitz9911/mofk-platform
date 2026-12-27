@@ -114,6 +114,31 @@ test("API environment isolation rejects mismatched and unlisted origins", () => 
     }).ok,
     true,
   );
+  assert.equal(
+    validateApiEnvironment({
+      MFK_ENV: "uat",
+      EXPO_PUBLIC_MFK_ENV: "uat",
+      MFK_UAT_SUPABASE_REF: "nbuqxtasvqdnallukbyx",
+      EXPO_PUBLIC_SUPABASE_URL: "https://nbuqxtasvqdnallukbyx.supabase.co",
+      EXPO_PUBLIC_API_BASE_URL: "https://uat.example",
+      MFK_ALLOWED_API_ORIGINS: "https://uat.example",
+      MFK_PUSH_SEND_ENABLED: "true",
+    }).reason,
+    "uat_push_requires_probe_flag",
+  );
+  assert.equal(
+    validateApiEnvironment({
+      MFK_ENV: "uat",
+      EXPO_PUBLIC_MFK_ENV: "uat",
+      MFK_UAT_SUPABASE_REF: "nbuqxtasvqdnallukbyx",
+      EXPO_PUBLIC_SUPABASE_URL: "https://nbuqxtasvqdnallukbyx.supabase.co",
+      EXPO_PUBLIC_API_BASE_URL: "https://uat.example",
+      MFK_ALLOWED_API_ORIGINS: "https://uat.example",
+      MFK_PUSH_SEND_ENABLED: "true",
+      MFK_UAT_PUSH_PROBE: "true",
+    }).ok,
+    true,
+  );
 });
 
 test("local empty API base stays on the bridge and cron is never a client path", () => {

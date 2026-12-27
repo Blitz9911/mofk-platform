@@ -17,7 +17,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArabicText } from "@/components/ArabicText";
 import { useColors } from "@/hooks/useColors";
 import { rowDir } from "@/lib/layout";
-import { isHealthIntelligenceEnabled } from "@/lib/health-intelligence-flags";
 import { cacheRecommendations } from "@/lib/recommendation-lifecycle";
 import { smoothBack } from "@/lib/navigation";
 import { exportPdf } from "@/lib/pdf-export";
@@ -217,7 +216,7 @@ export default function RecommendationsScreen() {
           <Ionicons name="chevron-forward" size={22} color={colors.foreground} />
         </Pressable>
         <View style={styles.headerTitleWrap}>
-          <Text style={[styles.headerTitle, { color: colors.foreground }]}>التوصيات الذكية</Text>
+          <ArabicText style={[styles.headerTitle, { color: colors.foreground }]}>التوصيات الذكية</ArabicText>
         </View>
         {!vehiclesLoading && !recLoading && sortedRecs.length > 0 ? (
           <Pressable onPress={exportRecommendationsPdf} style={[styles.exportBtn, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -234,7 +233,7 @@ export default function RecommendationsScreen() {
           horizontal
           showsHorizontalScrollIndicator={false}
           style={styles.tabsRow}
-          contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 8, flexDirection: rowDir }}
         >
           {vehicles.map((v) => (
             <Pressable
@@ -262,46 +261,44 @@ export default function RecommendationsScreen() {
         </View>
       ) : recError ? (
         <View style={[styles.emptyWrap, { backgroundColor: colors.card, borderColor: colors.border, margin: 16 }]}>
-          <Ionicons name="cloud-offline-outline" size={44} color="#ef4444" />
-          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>تعذر تقييم التوصيات</Text>
-          <Text style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
+          <Ionicons name="cloud-offline-outline" size={44} color="#ef4444" style={{ alignSelf: "center" }} />
+          <ArabicText style={[styles.emptyTitle, { color: colors.foreground }]}>تعذر تقييم التوصيات</ArabicText>
+          <ArabicText style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
             {recErrorDetail instanceof Error ? recErrorDetail.message : "فشل الاتصال بمصدر بيانات الصيانة."}
-          </Text>
-          <Pressable onPress={() => void refetchRecs()} style={[styles.retryBtn, { backgroundColor: colors.primary }]}>
+          </ArabicText>
+          <Pressable onPress={() => void refetchRecs()} style={[styles.retryBtn, { backgroundColor: colors.primary, alignSelf: "flex-start" }]}>
             <Text style={styles.retryText}>إعادة المحاولة</Text>
           </Pressable>
         </View>
       ) : (
         <ScrollView
-          contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 12 }}
+          contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 14 }}
           showsVerticalScrollIndicator={false}
         >
-          {isHealthIntelligenceEnabled() ? (
-            <View style={[styles.emptyWrap, { backgroundColor: colors.card, borderColor: colors.border, marginTop: 0, padding: 14 }]}>
-              <ArabicText style={[styles.emptyTitle, { color: colors.foreground, fontSize: 15 }]}>
-                ملخص صحة المركبة
-              </ArabicText>
-              <ArabicText style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
-                التوصيات مبنية على سجل الصيانة والقراءات المحفوظة فقط. إذا لم تتوفر قراءة حديثة تظهر حالة بيانات غير كافية بدل الادعاء أن السيارة سليمة.
-              </ArabicText>
-            </View>
-          ) : null}
+          <View style={[styles.emptyWrap, { backgroundColor: colors.card, borderColor: colors.border, marginTop: 0, padding: 14 }]}>
+            <ArabicText style={[styles.emptyTitle, { color: colors.foreground, fontSize: 15 }]}>
+              من وين نقرأ؟
+            </ArabicText>
+            <ArabicText style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
+              نحلّل فورًا من آخر فاتورة مسجّلة، وآخر قراءة عداد، ولايف القطعة (حرارة، بطارية، بنزين، كم). إذا مصدر ناقص ما نخترعه.
+            </ArabicText>
+          </View>
 
-          <View style={styles.summaryGrid}>
+          <View style={[styles.summaryGrid, { flexDirection: rowDir }]}>
             <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Ionicons name="bulb-outline" size={18} color={colors.primary} />
               <Text style={[styles.summaryValue, { color: colors.foreground }]}>{sortedRecs.length}</Text>
-              <ArabicText style={[styles.summaryLabel, { color: colors.mutedForeground }]}>إجمالي التوصيات</ArabicText>
+              <ArabicText numberOfLines={2} style={[styles.summaryLabel, { color: colors.mutedForeground }]}>إجمالي التوصيات</ArabicText>
             </View>
             <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Ionicons name="construct-outline" size={18} color="#f59e0b" />
               <Text style={[styles.summaryValue, { color: colors.foreground }]}>{maintenanceCount}</Text>
-              <ArabicText style={[styles.summaryLabel, { color: colors.mutedForeground }]}>قريبة أو متأخرة</ArabicText>
+              <ArabicText numberOfLines={2} style={[styles.summaryLabel, { color: colors.mutedForeground }]}>قريبة أو متأخرة</ArabicText>
             </View>
             <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Ionicons name="warning-outline" size={18} color="#ef4444" />
               <Text style={[styles.summaryValue, { color: colors.foreground }]}>{criticalCount + warningCount}</Text>
-              <ArabicText style={[styles.summaryLabel, { color: colors.mutedForeground }]}>تحتاج انتباه</ArabicText>
+              <ArabicText numberOfLines={2} style={[styles.summaryLabel, { color: colors.mutedForeground }]}>تحتاج انتباه</ArabicText>
             </View>
           </View>
 
@@ -332,11 +329,11 @@ export default function RecommendationsScreen() {
 
           {!sortedRecs.length ? (
             <View style={[styles.emptyWrap, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Ionicons name="bulb-outline" size={52} color={colors.primary} />
-              <Text style={[styles.emptyTitle, { color: colors.foreground }]}>لا توجد توصيات حالياً</Text>
-              <Text style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
+              <Ionicons name="bulb-outline" size={52} color={colors.primary} style={{ alignSelf: "center" }} />
+              <ArabicText style={[styles.emptyTitle, { color: colors.foreground }]}>لا توجد توصيات حالياً</ArabicText>
+              <ArabicText style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
                 لا يوجد سجل صيانة أو أعطال مفتوحة لهذه المركبة. هذا لا يعني أن المركبة سليمة؛ سجّل صيانة لتظهر الجدولة التالية.
-              </Text>
+              </ArabicText>
             </View>
           ) : (
             ([
@@ -360,26 +357,29 @@ export default function RecommendationsScreen() {
                     }
                     style={[styles.card, { borderColor: sev.border, backgroundColor: sev.bg }]}
                   >
-                    {/* Top Row */}
                     <View style={[styles.cardTop, { flexDirection: rowDir }]}>
-                      <Ionicons name={sev.iconName as any} size={22} color={sev.icon} />
-                      <View style={[styles.kindBadge, { backgroundColor: colors.card, borderColor: colors.border, flexDirection: rowDir }]}>
-                        <Ionicons name={KIND_ICON[rec.kind] as any ?? "bulb-outline"} size={12} color={colors.mutedForeground} />
-                        <Text style={[styles.kindText, { color: colors.mutedForeground }]}>
-                          {(rec as any).category === "diagnostic" ? "فحص تشخيصي" : KIND_LABEL[rec.kind] ?? "توصية"}
-                        </Text>
+                      <View style={[styles.sevIcon, { backgroundColor: `${sev.icon}18` }]}>
+                        <Ionicons name={sev.iconName as any} size={18} color={sev.icon} />
                       </View>
-                    </View>
-                    <View style={[styles.kindBadge, { alignSelf: "flex-end", backgroundColor: colors.card, borderColor: colors.border }]}>
-                      <Text style={[styles.kindText, { color: sev.icon }]}>
-                        {(rec as any).scheduleStatus === "scheduled"
-                          ? "مجدولة"
-                          : (rec as any).scheduleStatus === "upcoming"
-                            ? "قريبة"
-                            : (rec as any).scheduleStatus === "overdue"
-                              ? "متأخرة"
-                              : STATUS_LABEL[(rec as any).status] || STATUS_LABEL.active}
-                      </Text>
+                      <View style={[styles.badgeRow, { flexDirection: rowDir }]}>
+                        <View style={[styles.kindBadge, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                          <Ionicons name={KIND_ICON[rec.kind] as any ?? "bulb-outline"} size={12} color={colors.mutedForeground} />
+                          <Text style={[styles.kindText, { color: colors.mutedForeground }]}>
+                            {(rec as any).category === "diagnostic" ? "فحص تشخيصي" : KIND_LABEL[rec.kind] ?? "توصية"}
+                          </Text>
+                        </View>
+                        <View style={[styles.kindBadge, { backgroundColor: colors.card, borderColor: sev.border }]}>
+                          <Text style={[styles.kindText, { color: sev.icon }]}>
+                            {(rec as any).scheduleStatus === "scheduled"
+                              ? "مجدولة"
+                              : (rec as any).scheduleStatus === "upcoming"
+                                ? "قريبة"
+                                : (rec as any).scheduleStatus === "overdue"
+                                  ? "متأخرة"
+                                  : STATUS_LABEL[(rec as any).status] || STATUS_LABEL.active}
+                          </Text>
+                        </View>
+                      </View>
                     </View>
 
                     {/* Title */}
@@ -394,7 +394,7 @@ export default function RecommendationsScreen() {
                       <View style={styles.confWrap}>
                         <View style={[styles.confHeader, { flexDirection: rowDir }]}>
                           <Text style={[styles.confPct, { color: sev.icon }]}>{rec.confidencePct}%</Text>
-                          <ArabicText style={[styles.confLabel, { color: colors.mutedForeground }]}>نسبة الثقة</ArabicText>
+                          <Text style={[styles.confLabel, { color: colors.mutedForeground }]}>نسبة الثقة</Text>
                         </View>
                         <View style={[styles.confBar, { backgroundColor: colors.border }]}>
                           <View style={[styles.confFill, { width: `${rec.confidencePct}%` as any, backgroundColor: sev.icon }]} />
@@ -404,7 +404,7 @@ export default function RecommendationsScreen() {
 
                     {(recDetails.lastDoneKm !== undefined || recDetails.lastDoneAt || recDetails.nextDueKm !== undefined || recDetails.remainingKm !== undefined || recDetails.daysUntilDue !== undefined) && (
                       <View style={[styles.maintenanceBox, { backgroundColor: colors.card + "cc", borderColor: colors.border + "80" }]}>
-                        <View style={styles.maintenanceStatsRow}>
+                        <View style={[styles.maintenanceStatsRow, { flexDirection: rowDir }]}>
                           <View style={styles.maintenanceStat}>
                             <ArabicText style={[styles.maintenanceStatLabel, { color: colors.mutedForeground }]}>آخر صيانة</ArabicText>
                             <ArabicText style={[styles.maintenanceStatValue, { color: colors.foreground }]}>
@@ -435,14 +435,14 @@ export default function RecommendationsScreen() {
                       <View style={[styles.actionBox, { backgroundColor: colors.card + "cc", borderColor: colors.border + "80" }]}>
                         {rec.suggestedAction && (
                           <View style={[styles.actionRow, { flexDirection: rowDir }]}>
-                            <ArabicText style={[styles.actionText, { color: colors.foreground }]}>{rec.suggestedAction}</ArabicText>
+                            <ArabicText fill style={[styles.actionText, { color: colors.foreground }]}>{rec.suggestedAction}</ArabicText>
                             <Ionicons name="construct-outline" size={16} color={colors.mutedForeground} />
                           </View>
                         )}
                         {rec.suggestedCostSar !== undefined && (
                           <View style={[styles.costRow, { borderTopColor: colors.border + "50", flexDirection: rowDir }]}>
                             <Text style={[styles.costVal, { color: colors.primary }]}>{rec.suggestedCostSar} ر.س</Text>
-                            <ArabicText style={[styles.costLabel, { color: colors.mutedForeground }]}>التكلفة التقديرية</ArabicText>
+                            <Text style={[styles.costLabel, { color: colors.mutedForeground }]}>التكلفة التقديرية</Text>
                           </View>
                         )}
                       </View>
@@ -469,8 +469,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 8,
   },
-  headerTitleWrap: { flex: 1, direction: "ltr" },
-  headerTitle: { fontSize: 18, fontFamily: "Inter_700Bold", textAlign: "right" },
+  headerTitleWrap: { flex: 1, minWidth: 0, alignItems: "stretch" },
+  headerTitle: { fontSize: 18, fontFamily: "Inter_700Bold", textAlign: "right", writingDirection: "rtl" },
   backBtn: { width: 34, height: 34, alignItems: "center", justifyContent: "center" },
   exportBtn: {
     alignItems: "center",
@@ -484,18 +484,19 @@ const styles = StyleSheet.create({
   tabChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
   tabChipText: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
   loadCenter: { flex: 1, alignItems: "center", justifyContent: "center" },
-  summaryGrid: { flexDirection: "row", gap: 8 },
+  summaryGrid: { gap: 8 },
   summaryCard: {
     flex: 1,
+    minWidth: 0,
     alignItems: "center",
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     paddingVertical: 12,
   },
   summaryValue: { fontSize: 20, fontFamily: "Inter_700Bold" },
-  summaryLabel: { fontSize: 10, fontFamily: "Inter_500Medium", textAlign: "center" },
+  summaryLabel: { fontSize: 11, lineHeight: 16, fontFamily: "Inter_500Medium", textAlign: "center", width: "100%" },
   maintenanceLink: {
     alignItems: "center",
     borderRadius: 16,
@@ -508,22 +509,31 @@ const styles = StyleSheet.create({
   maintenanceTitle: { fontSize: 15, fontFamily: "Inter_700Bold", textAlign: "right" },
   maintenanceDesc: { fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "right", lineHeight: 18 },
   emptyWrap: {
-    padding: 40,
+    padding: 20,
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
+    alignItems: "stretch",
     gap: 12,
-    marginTop: 20,
+    marginTop: 8,
   },
-  emptyTitle: { fontSize: 18, fontFamily: "Inter_700Bold" },
-  evalMeta: { fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "right", lineHeight: 18 },
-  sectionTitle: { fontSize: 15, fontFamily: "Inter_700Bold", textAlign: "right", marginBottom: 8, marginTop: 4 },
+  emptyTitle: { fontSize: 18, fontFamily: "Inter_700Bold", textAlign: "right", writingDirection: "rtl", width: "100%" },
+  evalMeta: { fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "right", lineHeight: 18, writingDirection: "rtl" },
+  sectionTitle: { fontSize: 15, fontFamily: "Inter_700Bold", textAlign: "right", marginBottom: 8, marginTop: 4, writingDirection: "rtl" },
   retryBtn: { marginTop: 8, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10 },
   retryText: { color: "#fff", fontFamily: "Inter_700Bold" },
-  emptyDesc: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center" },
+  emptyDesc: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "right", writingDirection: "rtl", lineHeight: 22, width: "100%" },
   card: { padding: 16, borderRadius: 16, borderWidth: 1.5, gap: 10 },
-  cardTop: { alignItems: "center", justifyContent: "space-between" },
+  cardTop: { alignItems: "center", gap: 10 },
+  sevIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeRow: { flex: 1, minWidth: 0, flexWrap: "wrap", gap: 6, justifyContent: "flex-start" },
   kindBadge: {
+    flexDirection: rowDir,
     alignItems: "center",
     gap: 4,
     paddingHorizontal: 8,
@@ -531,20 +541,20 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  kindText: { fontSize: 11, fontFamily: "Inter_500Medium" },
+  kindText: { fontSize: 11, fontFamily: "Inter_500Medium", writingDirection: "rtl" },
   cardTitle: { fontSize: 16, fontFamily: "Inter_700Bold", textAlign: "right" },
   cardDesc: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "right", lineHeight: 20 },
   confWrap: { gap: 6 },
   confHeader: { alignItems: "center", justifyContent: "space-between" },
-  confLabel: { fontSize: 12, fontFamily: "Inter_400Regular" },
+  confLabel: { fontSize: 12, fontFamily: "Inter_400Regular", writingDirection: "rtl" },
   confPct: { fontSize: 12, fontFamily: "Inter_700Bold" },
   confBar: { height: 6, borderRadius: 3, overflow: "hidden" },
   confFill: { height: "100%", borderRadius: 3 },
   maintenanceBox: { padding: 12, borderRadius: 10, borderWidth: 1, gap: 8 },
-  maintenanceStatsRow: { flexDirection: "row", gap: 10 },
-  maintenanceStat: { flex: 1, alignItems: "stretch", gap: 3 },
-  maintenanceStatLabel: { fontSize: 11, fontFamily: "Inter_400Regular" },
-  maintenanceStatValue: { fontSize: 13, fontFamily: "Inter_700Bold", textAlign: "right" },
+  maintenanceStatsRow: { gap: 10 },
+  maintenanceStat: { flex: 1, minWidth: 0, alignItems: "stretch", gap: 3 },
+  maintenanceStatLabel: { fontSize: 11, fontFamily: "Inter_400Regular", textAlign: "right", writingDirection: "rtl" },
+  maintenanceStatValue: { fontSize: 13, fontFamily: "Inter_700Bold", textAlign: "right", writingDirection: "rtl" },
   equationRow: {
     alignItems: "center",
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -561,6 +571,6 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  costLabel: { fontSize: 12, fontFamily: "Inter_400Regular" },
+  costLabel: { fontSize: 12, fontFamily: "Inter_400Regular", writingDirection: "rtl" },
   costVal: { fontSize: 15, fontFamily: "Inter_700Bold" },
 });

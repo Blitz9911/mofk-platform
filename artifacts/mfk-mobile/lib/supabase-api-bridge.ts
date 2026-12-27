@@ -36,6 +36,13 @@ import {
   isUnknownColumnError,
   maintenanceInsertFallbacks,
 } from "@/lib/qa-write-guards.mjs";
+import { isUnsetVehicleField } from "@/lib/obd-vehicle-fill.mjs";
+import { parseInvoiceText } from "@/lib/invoice-ocr.mjs";
+import { pickBestOdometerKm } from "@/lib/source-health-analysis.mjs";
+import {
+  insightAlertsFromDtcs,
+  insightAlertsFromTelemetry,
+} from "@/lib/obd-insight-alerts.mjs";
 import {
   computeNextDue,
   computeScheduleStatus,
@@ -1399,14 +1406,206 @@ async function saveTelemetryPoint(
         accessToken,
       );
 
-    return telemetryPointFromRow(rows[0]);
+    const saved = telemetryPointFromRow(rows[0]);
+    await persistObdOdometerIfPresent(vehicle, body, accessToken, userId);
+    return saved;
   } catch (error) {
     if (!isMissingTelemetryTableError(error)) {
       throw error;
     }
 
+    await persistObdOdometerIfPresent(vehicle, body, accessToken, userId);
     return telemetryPointFromRow(payload as TelemetryRow);
   }
+}
+
+async function persistObdOdometerIfPresent(
+  vehicle: VehicleRow,
+  body: Record<string, unknown>,
+  accessToken: string,
+  userId: string,
+) {
+  const km = optionalNumber(body.odometerKm);
+  if (km == null) return;
+  const valid = assertOdometerWrite({
+    km,
+    previousKm: Number(vehicle.odometer_km ?? 0),
+    estimated: false,
+  });
+  if (!valid.ok || km < Number(vehicle.odometer_km ?? 0)) return;
+  try {
+    await persistVehicleOdometer(vehicle.id, userId, valid.km, accessToken);
+    await supabaseRequest(
+      "/rest/v1/odometer_readings?select=*",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Prefer: "return=representation",
+        },
+        body: JSON.stringify({
+          vehicle_id: vehicle.id,
+          user_id: userId,
+          km: valid.km,
+          source: "obd",
+          estimated: false,
+          recorded_at: new Date().toISOString(),
+        }),
+      },
+      accessToken,
+    );
+  } catch (error) {
+    if (!isMissingTableError(error) && !isUnknownColumnError(error)) {
+      /* keep telemetry even if history table is absent */
+    }
+  }
+}
+
+async function saveDtcScan(
+  vehicleId: string,
+  body: Record<string, unknown>,
+  accessToken: string,
+  userId: string,
+) {
+  const vehicle = await getVehicleRow(vehicleId, accessToken, userId);
+  if (!vehicle) {
+    throw new ApiBridgeError("المركبة غير موجودة.", 404);
+  }
+
+  const incoming = Array.isArray(body.codes) ? body.codes : [];
+  const persistable = incoming.filter((item) => {
+    const rec = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+    const status = String(rec.status || "stored").toLowerCase();
+    return status === "stored" || status === "pending" || status === "active";
+  });
+  const created: string[] = [];
+  const reappeared: string[] = [];
+  const cleared: string[] = [];
+  const afterClear = Boolean(body.afterClear);
+  let table = "diagnostic_codes";
+  let existing: DiagnosticCodeRow[] = [];
+
+  try {
+    existing = await supabaseRequest<DiagnosticCodeRow[]>(
+      `/rest/v1/diagnostic_codes?select=*&user_id=eq.${encodeURIComponent(userId)}&vehicle_id=eq.${encodeURIComponent(vehicleId)}`,
+      { method: "GET" },
+      accessToken,
+    );
+  } catch (error) {
+    if (!isMissingTableError(error) && !isUnknownColumnError(error)) throw error;
+    table = "dtc_codes";
+    try {
+      existing = await supabaseRequest<DiagnosticCodeRow[]>(
+        `/rest/v1/dtc_codes?select=*&vehicle_id=eq.${encodeURIComponent(vehicleId)}`,
+        { method: "GET" },
+        accessToken,
+      );
+    } catch (inner) {
+      if (!isMissingTableError(inner) && !isUnknownColumnError(inner)) throw inner;
+      existing = [];
+    }
+  }
+
+  const incomingCodes = new Set<string>();
+  for (const item of persistable) {
+    const rec = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+    const code = String(rec.code || "").trim().toUpperCase();
+    if (!/^[PCBU][0-9A-F]{4}$/.test(code)) continue;
+    incomingCodes.add(code);
+    const match = existing.find((row) => String(row.code || "").toUpperCase() === code);
+    const status = String(match?.status || "").toLowerCase();
+    const active = Boolean(match) && ["open", "active", "pending"].includes(status);
+    if (active) continue;
+    if (afterClear && match && ["cleared", "resolved"].includes(status)) continue;
+
+    const description = String(rec.descriptionAr || rec.title || rec.explanation || code);
+    const severity = normalizeDtcSeverity(String(rec.severity || "medium"));
+    const payload =
+      table === "diagnostic_codes"
+        ? {
+            user_id: userId,
+            vehicle_id: vehicleId,
+            code,
+            title: description,
+            explanation: description,
+            severity,
+            status: "active",
+            detected_at: new Date().toISOString(),
+          }
+        : {
+            vehicle_id: vehicleId,
+            code,
+            description_ar: description,
+            description_en: String(rec.descriptionEn || code),
+            severity,
+            status: "active",
+            detected_at: new Date().toISOString(),
+          };
+
+    try {
+      if (match && ["cleared", "resolved"].includes(status)) {
+        await supabaseRequest(
+          `/rest/v1/${table}?id=eq.${encodeURIComponent(match.id)}`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              status: "active",
+              detected_at: new Date().toISOString(),
+            }),
+          },
+          accessToken,
+        );
+        reappeared.push(code);
+      } else {
+        await supabaseRequest(
+          `/rest/v1/${table}?select=*`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Prefer: "return=representation",
+            },
+            body: JSON.stringify(payload),
+          },
+          accessToken,
+        );
+        created.push(code);
+      }
+    } catch (error) {
+      if (!isMissingTableError(error) && !isUnknownColumnError(error)) {
+        /* keep other codes even if one row fails */
+      }
+    }
+  }
+
+  for (const row of existing) {
+    const code = String(row.code || "").toUpperCase();
+    const status = String(row.status || "").toLowerCase();
+    if (!["open", "active", "pending"].includes(status)) continue;
+    if (incomingCodes.has(code)) continue;
+    try {
+      await supabaseRequest(
+        `/rest/v1/${table}?id=eq.${encodeURIComponent(row.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            status: "cleared",
+            cleared_at: new Date().toISOString(),
+          }),
+        },
+        accessToken,
+      );
+      cleared.push(code);
+    } catch (error) {
+      if (!isMissingTableError(error) && !isUnknownColumnError(error)) {
+        /* keep remaining rows */
+      }
+    }
+  }
+
+  return { vehicleId, created, reappeared, cleared };
 }
 
 function toSubscriptionPlan(row: SubscriptionPlanRow) {
@@ -1572,16 +1771,23 @@ async function handleVehicles(
         session.user.id,
       );
 
-      if (
-        !payload.make ||
-        !payload.model ||
-        !payload.year ||
-        !payload.plate_number
-      ) {
+      if (!payload.make || !payload.model || !payload.year) {
         throw new ApiBridgeError(
           "بيانات المركبة ناقصة.",
           400,
         );
+      }
+
+      if (payload.vin) {
+        const existing = (await listVehicleRows(session.access_token, session.user.id)).find(
+          (row) =>
+            String(row.vin || "")
+              .replace(/[^A-Za-z0-9]/g, "")
+              .toUpperCase() === String(payload.vin).replace(/[^A-Za-z0-9]/g, "").toUpperCase(),
+        );
+        if (existing) {
+          return { handled: true, data: toVehicle(existing), status: 200 };
+        }
       }
 
       await assertCanCreateVehicle(session);
@@ -1724,6 +1930,12 @@ async function handleVehicles(
       init,
     );
 
+    const current = await getVehicleRow(
+      vehicleId,
+      session.access_token,
+      session.user.id,
+    );
+
     const payload: Record<
       string,
       unknown
@@ -1743,15 +1955,29 @@ async function handleVehicles(
         body.plateNumber.trim() || null;
     }
 
+    if (typeof body.make === "string" && body.make.trim() && isUnsetVehicleField(current?.make)) {
+      payload.make = body.make.trim();
+    }
+
+    if (typeof body.model === "string" && body.model.trim() && isUnsetVehicleField(current?.model)) {
+      payload.model = body.model.trim();
+    }
+
+    if (body.year !== undefined && body.year !== null && body.year !== "" && isUnsetVehicleField(current?.year)) {
+      const year = Number(body.year);
+      if (Number.isFinite(year)) payload.year = year;
+    }
+
+    if (typeof body.vin === "string" && body.vin.trim() && isUnsetVehicleField(current?.vin)) {
+      payload.vin = body.vin.trim().toUpperCase();
+    }
+
     if (
       body.odometerKm !== undefined
     ) {
       const valid = assertOdometerWrite({
         km: Number(body.odometerKm),
-        previousKm: Number(
-          (await getVehicleRow(vehicleId, session.access_token, session.user.id))
-            ?.odometer_km ?? 0,
-        ),
+        previousKm: Number(current?.odometer_km ?? 0),
         estimated: false,
       });
       if (!valid.ok) throw new ApiBridgeError(valid.error, 400);
@@ -2453,10 +2679,58 @@ async function handleSubscriptions(
   init?: RequestInit,
 ): Promise<ApiBridgeResult> {
   if (path === "/api/subscriptions/activate" && method === "POST") {
-    throw new ApiBridgeError(
-      "لا يمكن تعيين الباقة من التطبيق. الترقية تتم فقط بعد حدث دفع موثّق من الخادم.",
-      403,
+    if (process.env.EXPO_PUBLIC_MFK_ENV !== "uat") {
+      throw new ApiBridgeError(
+        "لا يمكن تعيين الباقة من التطبيق. الترقية تتم فقط بعد حدث دفع موثّق من الخادم.",
+        403,
+      );
+    }
+
+    const session = await requireSession();
+    const body = await readJsonBody(input ?? "", init);
+    const requested = String(body.planId || body.tier || "mofk");
+    const tier = entitlementTier(requested) || "mofk";
+    const yearly = String(body.billingCycle || "monthly") === "yearly";
+    const startedAt = new Date();
+    const endsAt = new Date(startedAt);
+    if (yearly) endsAt.setFullYear(endsAt.getFullYear() + 1);
+    else endsAt.setMonth(endsAt.getMonth() + 1);
+
+    const rows = await supabaseRequest<SubscriptionUserRow[]>(
+      `/rest/v1/users?id=eq.${encodeURIComponent(session.user.id)}&select=subscription_tier,subscription_started_at,subscription_ends_at,subscription_auto_renew,is_active`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Prefer: "return=representation",
+        },
+        body: JSON.stringify({
+          subscription_tier: tier,
+          subscription_started_at: startedAt.toISOString(),
+          subscription_ends_at: endsAt.toISOString(),
+          subscription_auto_renew: false,
+        }),
+      },
+      session.access_token,
     );
+
+    const row = rows[0];
+    if (!row) {
+      throw new ApiBridgeError("تعذر تفعيل التجربة على الحساب.", 500);
+    }
+
+    return {
+      handled: true,
+      data: {
+        tier: entitlementTier(row.subscription_tier) || tier,
+        status: "active",
+        startedAt: row.subscription_started_at ?? startedAt.toISOString(),
+        endsAt: row.subscription_ends_at ?? endsAt.toISOString(),
+        autoRenew: false,
+        trial: true,
+        charged: false,
+      },
+    };
   }
 
   if (method !== "GET") {
@@ -2650,6 +2924,7 @@ async function handleFuel(
     const body = await readJsonBody(input, init);
     const vehicleId = String(body.vehicleId ?? "").trim();
     const liters = Number(body.liters);
+    const autoFill = body.source === "obd_live";
     const pricePerLiterSar = Number(body.pricePerLiterSar);
     const fuelGrade = String(body.fuelGrade ?? "91").trim();
     const filledAt = String(body.filledAt ?? new Date().toISOString()).trim();
@@ -2666,7 +2941,10 @@ async function handleFuel(
       throw new ApiBridgeError("كمية الوقود غير صحيحة.", 400);
     }
 
-    if (!Number.isFinite(pricePerLiterSar) || pricePerLiterSar <= 0) {
+    if (!autoFill && (!Number.isFinite(pricePerLiterSar) || pricePerLiterSar <= 0)) {
+      throw new ApiBridgeError("سعر اللتر غير صحيح.", 400);
+    }
+    if (autoFill && (!Number.isFinite(pricePerLiterSar) || pricePerLiterSar < 0)) {
       throw new ApiBridgeError("سعر اللتر غير صحيح.", 400);
     }
 
@@ -2724,6 +3002,61 @@ async function handleFuel(
 
   const deleteMatch = path.match(/^\/api\/fuel\/([^/]+)$/);
 
+  if (deleteMatch && method === "PATCH") {
+    const fuelLogId = decodeURIComponent(deleteMatch[1]);
+    const body = await readJsonBody(input, init);
+    const existing = await supabaseRequest<FuelLogRow[]>(
+      `/rest/v1/fuel_logs?id=eq.${encodeURIComponent(fuelLogId)}&user_id=eq.${encodeURIComponent(session.user.id)}&select=*`,
+      { method: "GET" },
+      session.access_token,
+    );
+    const row = existing[0];
+    if (!row) throw new ApiBridgeError("السجل غير موجود.", 404);
+
+    const liters = body.liters != null ? Number(body.liters) : Number(row.liters);
+    if (!Number.isFinite(liters) || liters <= 0) {
+      throw new ApiBridgeError("كمية الوقود غير صحيحة.", 400);
+    }
+    const fuelGrade = body.fuelGrade === "95" ? "95" : "91";
+    const pricePerLiterSar =
+      fuelGrade === "95" ? 2.33 : 2.18;
+    const rawOdometer =
+      body.odometerKm !== undefined && body.odometerKm !== null && body.odometerKm !== ""
+        ? Number(body.odometerKm)
+        : Number(row.odometer_km);
+    if (!Number.isFinite(rawOdometer) || rawOdometer <= 0) {
+      throw new ApiBridgeError("قراءة العداد مطلوبة وصحيحة لحساب الصرفية.", 400);
+    }
+    const filledAt =
+      typeof body.filledAt === "string" && body.filledAt.trim()
+        ? body.filledAt.trim()
+        : row.filled_at;
+    const patch = {
+      liters,
+      fuel_grade: fuelGrade,
+      odometer_km: rawOdometer,
+      filled_at: filledAt,
+      price_per_liter_halalas: Math.round(pricePerLiterSar * 100),
+      total_cost_halalas: Math.round(liters * pricePerLiterSar * 100),
+      is_full: body.isFull === undefined ? row.is_full !== false : body.isFull !== false,
+      station_name_ar:
+        typeof body.stationNameAr === "string"
+          ? body.stationNameAr.trim() || null
+          : row.station_name_ar,
+      notes: typeof body.notes === "string" ? body.notes.trim() || null : row.notes,
+    };
+    const rows = await supabaseRequest<FuelLogRow[]>(
+      `/rest/v1/fuel_logs?id=eq.${encodeURIComponent(fuelLogId)}&user_id=eq.${encodeURIComponent(session.user.id)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+        body: JSON.stringify(patch),
+      },
+      session.access_token,
+    );
+    return { handled: true, data: toFuelLog(rows[0] ?? { ...row, ...patch }) };
+  }
+
   if (deleteMatch && method === "DELETE") {
     const fuelLogId = decodeURIComponent(deleteMatch[1]);
 
@@ -2746,6 +3079,52 @@ async function handleDtc(
   url: URL,
   method: string,
 ): Promise<ApiBridgeResult> {
+  const clearMatch = url.pathname.match(/^\/api\/dtc\/([^/]+)\/clear$/);
+  if (clearMatch && method === "POST") {
+    const session = await requireSession();
+    const dtcId = decodeURIComponent(clearMatch[1]);
+    const patch = {
+      status: "cleared",
+      cleared_at: new Date().toISOString(),
+    };
+    try {
+      const rows = await supabaseRequest<DiagnosticCodeRow[]>(
+        `/rest/v1/diagnostic_codes?id=eq.${encodeURIComponent(dtcId)}&user_id=eq.${encodeURIComponent(
+          session.user.id,
+        )}&select=*`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Prefer: "return=representation",
+          },
+          body: JSON.stringify(patch),
+        },
+        session.access_token,
+      );
+      if (!rows[0]) throw new ApiBridgeError("العطل غير موجود.", 404);
+      return { handled: true, data: toDtcCode(rows[0]) };
+    } catch (error) {
+      if (!isMissingTableError(error) && !isUnknownColumnError(error) && !(error instanceof ApiBridgeError)) {
+        throw error;
+      }
+      const rows = await supabaseRequest<DiagnosticCodeRow[]>(
+        `/rest/v1/dtc_codes?id=eq.${encodeURIComponent(dtcId)}&select=*`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Prefer: "return=representation",
+          },
+          body: JSON.stringify(patch),
+        },
+        session.access_token,
+      );
+      if (!rows[0]) throw new ApiBridgeError("العطل غير موجود.", 404);
+      return { handled: true, data: toDtcCode(rows[0]) };
+    }
+  }
+
   if (url.pathname !== "/api/dtc" || method !== "GET") {
     return { handled: false };
   }
@@ -2759,20 +3138,33 @@ async function handleDtc(
     ? `&vehicle_id=eq.${encodeURIComponent(vehicleId)}`
     : "";
 
-  const rows = await supabaseRequest<DiagnosticCodeRow[]>(
-    `/rest/v1/diagnostic_codes?select=*,vehicles(make,model,nickname)&user_id=eq.${encodeURIComponent(
-      session.user.id,
-    )}&status=in.(${normalizedStatus})${vehicleFilter}&order=detected_at.desc`,
-    {
-      method: "GET",
-    },
-    session.access_token,
-  );
+  try {
+    const rows = await supabaseRequest<DiagnosticCodeRow[]>(
+      `/rest/v1/diagnostic_codes?select=*,vehicles(make,model,nickname)&user_id=eq.${encodeURIComponent(
+        session.user.id,
+      )}&status=in.(${normalizedStatus})${vehicleFilter}&order=detected_at.desc`,
+      {
+        method: "GET",
+      },
+      session.access_token,
+    );
 
-  return {
-    handled: true,
-    data: rows.map(toDtcCode),
-  };
+    return {
+      handled: true,
+      data: rows.map(toDtcCode),
+    };
+  } catch (error) {
+    if (!isMissingTableError(error) && !isUnknownColumnError(error)) throw error;
+    const rows = await supabaseRequest<DiagnosticCodeRow[]>(
+      `/rest/v1/dtc_codes?select=*,vehicles(make,model,nickname)&status=in.(${normalizedStatus})${vehicleFilter}&order=detected_at.desc`,
+      { method: "GET" },
+      session.access_token,
+    );
+    return {
+      handled: true,
+      data: rows.map(toDtcCode),
+    };
+  }
 }
 
 async function handleAi(
@@ -3057,9 +3449,53 @@ async function listGeneratedNotificationRows(
     userId,
   );
 
-  return buildMaintenanceRecommendations(maintenanceRows)
+  const maintenanceAlerts = buildMaintenanceRecommendations(maintenanceRows)
     .filter((item) => item.status === "overdue" || item.status === "upcoming")
     .map((item) => maintenanceNotificationFromItem(userId, item));
+
+  let vehicles: VehicleRow[] = [];
+  try {
+    vehicles = await supabaseRequest<VehicleRow[]>(
+      `/rest/v1/vehicles?select=id&user_id=eq.${encodeURIComponent(userId)}`,
+      { method: "GET" },
+      accessToken,
+    );
+  } catch {
+    vehicles = [];
+  }
+
+  const extra: ReturnType<typeof insightAlertsFromTelemetry> = [];
+  for (const vehicle of vehicles) {
+    const latest = await latestTelemetryPoint(vehicle.id, accessToken);
+    extra.push(...insightAlertsFromTelemetry(userId, vehicle.id, latest));
+    try {
+      const dtcRows = await supabaseRequest<DiagnosticCodeRow[]>(
+        `/rest/v1/diagnostic_codes?select=code,status&user_id=eq.${encodeURIComponent(
+          userId,
+        )}&vehicle_id=eq.${encodeURIComponent(vehicle.id)}&status=in.(open,active,pending)`,
+        { method: "GET" },
+        accessToken,
+      );
+      extra.push(...insightAlertsFromDtcs(userId, vehicle.id, dtcRows));
+    } catch (error) {
+      if (isMissingTableError(error) || isUnknownColumnError(error)) {
+        try {
+          const dtcRows = await supabaseRequest<DiagnosticCodeRow[]>(
+            `/rest/v1/dtc_codes?select=code,status&vehicle_id=eq.${encodeURIComponent(
+              vehicle.id,
+            )}&status=in.(open,active,pending)`,
+            { method: "GET" },
+            accessToken,
+          );
+          extra.push(...insightAlertsFromDtcs(userId, vehicle.id, dtcRows));
+        } catch {
+          /* generated inbox still includes maintenance and fuel from telemetry */
+        }
+      }
+    }
+  }
+
+  return [...maintenanceAlerts, ...extra];
 }
 
 async function listNotificationRows(
@@ -3101,7 +3537,19 @@ async function handleHealthIntelligence(
   }
 
   if (ocrMatch && method === "POST") {
-    return { handled: true, status: 404, data: { error: "Feature disabled", featureDisabled: true } };
+    const body = await readJsonBody(input, init);
+    const text = typeof body.text === "string" ? body.text : "";
+    if (text.trim()) {
+      return { handled: true, data: parseInvoiceText(text) };
+    }
+    const origin = publicApiBaseUrl();
+    if (origin && typeof body.imageBase64 === "string" && body.imageBase64) {
+      return { handled: false, passthroughUrl: `${origin}/api/maintenance/invoice-ocr` };
+    }
+    return {
+      handled: true,
+      data: { available: false, services: [], fields: null, reason: "ocr_engine_unavailable" },
+    };
   }
 
   if (explainMatch && method === "POST") {
@@ -3153,6 +3601,17 @@ async function handleHealthIntelligence(
     if (!vehicle) throw new ApiBridgeError("المركبة غير موجودة.", 404);
     const latest = await latestTelemetryPoint(vehicleId, session.access_token);
     const logs = await listMaintenanceLogs(session.access_token, session.user.id, vehicleId);
+    const mappedLogs = logs.map((row) => ({
+      serviceType: row.service_type,
+      doneAtKm: row.done_at_km,
+      doneAt: row.done_at,
+    }));
+    const odometerKm = pickBestOdometerKm({
+      liveKm: (latest as { odometerKm?: number | null } | null)?.odometerKm,
+      lastReadingKm: vehicle.odometer_km,
+      invoiceKm: mappedLogs[0]?.doneAtKm,
+      vehicleKm: vehicle.odometer_km,
+    });
     const evaluation = evaluateVehicleHealth({
       vehicleId,
       vehicle: {
@@ -3161,12 +3620,8 @@ async function handleHealthIntelligence(
         model: vehicle.model,
         year: vehicle.year,
       },
-      odometerKm: vehicle.odometer_km,
-      logs: logs.map((row) => ({
-        serviceType: row.service_type,
-        doneAtKm: row.done_at_km,
-        doneAt: row.done_at,
-      })),
+      odometerKm,
+      logs: mappedLogs,
       telemetrySamples: latest ? [{ ...latest, synthetic: false }] : [],
       anomalyEnabled: isAnomalyDetectionEnabled(),
     });
@@ -3178,7 +3633,7 @@ async function handleHealthIntelligence(
         dataQuality: evaluation.dataQuality,
         lastReadingAt: evaluation.lastReadingAt,
         insufficientData: evaluation.insufficientData,
-        odometerKm: vehicle.odometer_km,
+        odometerKm,
         openRecommendations: evaluation.candidates.length,
         ...describeVehicleLink({
           adapterMac: vehicle.adapter_mac,
@@ -3779,6 +4234,25 @@ async function handleRequest(
         decodeURIComponent(
           liveMatch[1],
         ),
+        body,
+        session.access_token,
+        session.user.id,
+      ),
+    };
+  }
+
+  const scanMatch = path.match(
+    /^\/api\/diagnostics\/scan\/([^/]+)$/,
+  );
+
+  if (scanMatch && method === "POST") {
+    const session = await requireSession();
+    const body = await readJsonBody(input, init);
+    return {
+      handled: true,
+      status: 201,
+      data: await saveDtcScan(
+        decodeURIComponent(scanMatch[1]),
         body,
         session.access_token,
         session.user.id,

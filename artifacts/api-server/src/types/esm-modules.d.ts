@@ -105,6 +105,10 @@ declare module "*.mjs" {
   export function shouldWritePreferencesOnSettingsOpen(): boolean;
   export function settingsPageReadPath(): { method: string; path: string };
   export function parseStoredNotificationEnabled(stored: unknown): boolean;
+  export function localNotificationsEnabledFromStorage(
+    stored: unknown,
+    env?: Record<string, string | undefined>,
+  ): boolean;
   export function shouldCreateSchedulesOnNotificationEnable(): boolean;
   export function shouldCreateSchedulesOnPreferencePatch(input?: {
     coverAllServices?: boolean;

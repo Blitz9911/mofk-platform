@@ -14,9 +14,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAuth } from "@/context/AuthContext";
+import { ArabicText } from "@/components/ArabicText";
 import { useToast } from "@/components/Toast";
+import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { rowDir } from "@/lib/layout";
 import { smoothBack } from "@/lib/navigation";
 
 function Field({
@@ -36,7 +38,7 @@ function Field({
 
   return (
     <View style={styles.field}>
-      <Text style={[styles.label, { color: colors.foreground }]}>{label}</Text>
+      <ArabicText style={[styles.label, { color: colors.foreground }]}>{label}</ArabicText>
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -87,10 +89,9 @@ export default function ProfileEditScreen() {
           <Ionicons name="chevron-forward" size={22} color={colors.foreground} />
         </Pressable>
         <View style={styles.headerText}>
-          <Text style={[styles.title, { color: colors.foreground }]}>الملف الشخصي</Text>
-          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>تعديل بيانات الحساب الأساسية</Text>
+          <ArabicText style={[styles.title, { color: colors.foreground }]}>الملف الشخصي</ArabicText>
+          <ArabicText style={[styles.subtitle, { color: colors.mutedForeground }]}>تعديل بيانات الحساب الأساسية</ArabicText>
         </View>
-        <View style={{ width: 38 }} />
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14 }}>
@@ -110,17 +111,17 @@ export default function ProfileEditScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, direction: "rtl" },
+  container: { flex: 1 },
   header: {
-    flexDirection: "row",
+    flexDirection: rowDir,
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center" },
-  headerText: { flex: 1, alignItems: "flex-end", gap: 2 },
+  headerText: { flex: 1, alignItems: "stretch", gap: 2 },
   title: { fontSize: 18, fontFamily: "Inter_700Bold", textAlign: "right", writingDirection: "rtl", width: "100%" },
   subtitle: { fontSize: 11, fontFamily: "Inter_400Regular", textAlign: "right", writingDirection: "rtl", width: "100%" },
   field: { gap: 7 },

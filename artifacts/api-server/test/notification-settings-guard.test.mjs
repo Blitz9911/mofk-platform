@@ -8,6 +8,7 @@ import {
   applyPreferencePatch,
   describeNotificationUiState,
   notificationsAreWorking,
+  localNotificationsEnabledFromStorage,
   parseStoredNotificationEnabled,
   settingsPageReadPath,
   shouldCreateSchedulesOnNotificationEnable,
@@ -41,8 +42,11 @@ test("new users without a stored choice are disabled; existing stored values are
   assert.equal(parseStoredNotificationEnabled("true"), true);
   assert.equal(parseStoredNotificationEnabled("0"), false);
   assert.equal(parseStoredNotificationEnabled("false"), false);
-  assert.match(enableSrc, /parseStoredNotificationEnabled\(stored\)/);
-  assert.doesNotMatch(enableSrc, /if \(stored == null\) return true/);
+  assert.match(enableSrc, /localNotificationsEnabledFromStorage\(stored\)/);
+  assert.equal(localNotificationsEnabledFromStorage(null, {}), false);
+  assert.equal(localNotificationsEnabledFromStorage(null, { EXPO_PUBLIC_MFK_ENV: "production" }), false);
+  assert.equal(localNotificationsEnabledFromStorage(null, { EXPO_PUBLIC_MFK_ENV: "uat" }), true);
+  assert.equal(localNotificationsEnabledFromStorage("0", { EXPO_PUBLIC_MFK_ENV: "uat" }), false);
 });
 
 test("enabling notifications does not create maintenance schedule rows", () => {
@@ -59,6 +63,7 @@ test("enabling notifications does not create maintenance schedule rows", () => {
 
 test("unset preference does not request iOS permission by itself", () => {
   assert.equal(parseStoredNotificationEnabled(null), false);
+  assert.equal(localNotificationsEnabledFromStorage(null, { EXPO_PUBLIC_MFK_ENV: "production" }), false);
   assert.match(enableSrc, /if \(!enabled\) return false/);
   const enableFn = enableSrc.slice(enableSrc.indexOf("export async function enableAppNotifications"));
   assert.match(enableFn, /requestNotificationPermission/);
@@ -135,6 +140,10 @@ test("API and mobile share the same notification preference policy", async () =>
   const mobile = await import("../../mfk-mobile/lib/notification-preference-policy.mjs");
   const sample = { pushEnabled: false, maintenanceEnabled: true, recommendationsEnabled: false };
   assert.equal(mobile.parseStoredNotificationEnabled(null), parseStoredNotificationEnabled(null));
+  assert.equal(
+    mobile.localNotificationsEnabledFromStorage(null, { EXPO_PUBLIC_MFK_ENV: "uat" }),
+    localNotificationsEnabledFromStorage(null, { EXPO_PUBLIC_MFK_ENV: "uat" }),
+  );
   assert.equal(mobile.parseStoredNotificationEnabled("1"), parseStoredNotificationEnabled("1"));
   assert.equal(mobile.shouldCreateSchedulesOnNotificationEnable(), shouldCreateSchedulesOnNotificationEnable());
   assert.deepEqual(
@@ -154,6 +163,8 @@ test("cover-all endpoint no longer enables push, and iOS permission is requested
   assert.match(enableSrc, /requestNotificationPermission\(\)/);
   const enableFn = enableSrc.slice(enableSrc.indexOf("export async function enableAppNotifications"));
   assert.match(enableFn, /requestNotificationPermission/);
+  assert.match(enableFn, /presentActivationNotice/);
+  assert.doesNotMatch(enableFn, /if \(registration\.ok\) await presentActivationNotice/);
   const settingsOpen = settings.slice(0, 2500);
   assert.doesNotMatch(settingsOpen, /requestNotificationPermission/);
   assert.match(prompt, /enableAppNotifications/);

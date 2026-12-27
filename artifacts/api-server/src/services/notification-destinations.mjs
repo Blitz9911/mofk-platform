@@ -19,6 +19,11 @@ export const DESTINATION_BY_TYPE = {
   subscription_expired: "/(tabs)/subscription-tab",
   subscription_payment_failed: "/(tabs)/subscription-tab",
   push_probe: "/(tabs)",
+  uat_self_test: "/(tabs)",
+  fuel_low: "/fuel",
+  fuel_filled: "/fuel",
+  coolant_high: "/recommendations",
+  battery_low: "/recommendations",
 };
 
 const ALLOWED_PREFIXES = [

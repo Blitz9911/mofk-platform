@@ -27,9 +27,14 @@ import { ArabicText } from "@/components/ArabicText";
 import { useToast } from "@/components/Toast";
 import { ArabicDateField } from "@/components/ArabicDatePicker";
 import { useColors } from "@/hooks/useColors";
+import { presentTypedLockScreen } from "@/lib/app-notifications";
 import { rowDir } from "@/lib/layout";
 import { exportPdf } from "@/lib/pdf-export";
+import { invoiceImmediateReadMessage, invoiceNotesFromParse } from "@/lib/invoice-ocr.mjs";
+import { nextDueSummaryAfterLogs } from "@/lib/maintenance-engine.mjs";
+import { invoiceLiveAnalysisMessage } from "@/lib/source-health-analysis.mjs";
 import {
+  analyzeInvoiceDraft,
   listMaintenanceInvoices,
   pickInvoiceImage,
   pickInvoicePdf,
@@ -251,24 +256,40 @@ function ManualMaintenanceModal({
   const [picker, setPicker] = useState<null | "vehicle" | "service">(null);
   const [vehicleId, setVehicleId] = useState(initialVehicleId || "");
   const [serviceType, setServiceType] = useState(initialServiceType || "");
+  const [selectedServices, setSelectedServices] = useState<string[]>(
+    initialServiceType ? [initialServiceType] : [],
+  );
   const [customServiceType, setCustomServiceType] = useState("");
   const [doneAt, setDoneAt] = useState(todayIso());
   const [doneAtKm, setDoneAtKm] = useState("");
   const [cost, setCost] = useState("");
   const [notes, setNotes] = useState("");
   const [invoice, setInvoice] = useState<InvoiceDraft | null>(null);
+  const [ocrStatus, setOcrStatus] = useState<"idle" | "reading" | "found" | "none">("idle");
+  const [ocrServices, setOcrServices] = useState<string[]>([]);
 
   const vehicleOptions = (vehicles ?? []).map((vehicle) => ({
     value: vehicle.id,
     label: vehicle.nickname || `${vehicle.make} ${vehicle.model} (${vehicle.year})`,
   }));
   const selectedVehicle = vehicleOptions.find((item) => item.value === vehicleId)?.label;
-  const selectedService = serviceType === "other" ? customServiceType || "أخرى" : serviceLabel(serviceType);
+  const selectedService =
+    serviceType === "other" ? customServiceType || "أخرى" : serviceLabel(serviceType);
+  const serviceTypesToSave = selectedServices.length
+    ? selectedServices
+    : serviceType
+      ? [serviceType]
+      : [];
 
   useEffect(() => {
     if (!visible) return;
     if (initialVehicleId) setVehicleId(initialVehicleId);
-    if (initialServiceType) setServiceType(initialServiceType);
+    if (initialServiceType) {
+      setServiceType(initialServiceType);
+      setSelectedServices((current) =>
+        current.includes(initialServiceType) ? current : [...current, initialServiceType],
+      );
+    }
   }, [visible, initialVehicleId, initialServiceType]);
 
   useEffect(() => {
@@ -281,29 +302,95 @@ function ManualMaintenanceModal({
   const reset = () => {
     setVehicleId("");
     setServiceType("");
+    setSelectedServices([]);
     setCustomServiceType("");
     setDoneAt(todayIso());
     setDoneAtKm("");
     setCost("");
     setNotes("");
     setInvoice(null);
+    setOcrStatus("idle");
+    setOcrServices([]);
   };
+
+  const attachInvoice = async (file: InvoiceDraft | null) => {
+    if (!file) return;
+    setInvoice(file);
+    setOcrServices([]);
+    if (file.kind !== "image") {
+      setOcrStatus("idle");
+      return;
+    }
+    setOcrStatus("reading");
+    const result = await analyzeInvoiceDraft(file);
+    const known = (result.services || []).filter((value) =>
+      SERVICE_TYPES.some((item) => item.value === value && item.value !== "other"),
+    );
+    const labels = Object.fromEntries(SERVICE_TYPES.map((item) => [item.value, item.label]));
+    if (known.length) {
+      setSelectedServices((current) => {
+        const merged = [...current];
+        for (const value of known) {
+          if (!merged.includes(value)) merged.push(value);
+        }
+        return merged;
+      });
+      setServiceType((current) => current || known[0]);
+    }
+    if (result.fields?.date) setDoneAt(result.fields.date);
+    if (result.fields?.totalSar != null) setCost(String(result.fields.totalSar));
+    if (result.fields?.odometerKm != null) setDoneAtKm(String(result.fields.odometerKm));
+    const line = invoiceNotesFromParse({ services: known }, labels);
+    if (line) {
+      setNotes((current) => (current.includes(line) ? current : current.trim() ? `${current.trim()}\n${line}` : line));
+    }
+    setOcrServices(known);
+    setOcrStatus(known.length || result.available ? "found" : "none");
+    const vehicle = (vehicles ?? []).find((item) => item.id === vehicleId);
+    const liveKm = vehicle?.odometerKm;
+    const analysis = invoiceLiveAnalysisMessage({
+      services: known,
+      fields: result.fields || {},
+      lastReadingKm: liveKm,
+      vehicleKm: liveKm,
+      live: liveKm != null ? { odometerKm: liveKm } : null,
+      labels,
+    });
+    Alert.alert(
+      known.length ? "قرأنا وحلّلنا الحين" : "ما قدرنا نقرأ البنود",
+      [invoiceImmediateReadMessage({ services: known, fields: result.fields }, labels), analysis]
+        .filter(Boolean)
+        .join("\n\n"),
+    );
 
   const close = () => {
     reset();
     onClose();
   };
 
-  const submit = () => {
-    const finalServiceType = serviceType === "other" ? customServiceType.trim() : serviceType;
+  const toggleService = (value: string) => {
+    setSelectedServices((current) => {
+      const next = current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
+      setServiceType(next[0] || "");
+      return next;
+    });
+  };
+
+  const addService = (value: string) => {
+    setServiceType(value);
+    setSelectedServices((current) => (current.includes(value) ? current : [...current, value]));
+  };
+
+  const submit = async () => {
+    const types = serviceTypesToSave;
 
     if (!vehicleId) {
       Alert.alert("تنبيه", "اختر المركبة.");
       return;
     }
 
-    if (!finalServiceType) {
-      Alert.alert("تنبيه", "اختر نوع الصيانة.");
+    if (!types.length) {
+      Alert.alert("تنبيه", "اختر نوع الصيانة. تقدر تضيف أكثر من بند من نفس الفاتورة.");
       return;
     }
 
@@ -312,7 +399,7 @@ function ManualMaintenanceModal({
       return;
     }
 
-    if (serviceType === "other" && !customServiceType.trim()) {
+    if (types.includes("other") && !customServiceType.trim()) {
       Alert.alert("تنبيه", "اسم الصيانة المخصصة مطلوب.");
       return;
     }
@@ -325,56 +412,66 @@ function ManualMaintenanceModal({
       return;
     }
 
-    const payload: Record<string, unknown> = {
-      serviceType: serviceType === "other" ? "other" : finalServiceType,
-      doneAt,
-      doneAtKm: doneAtKm.trim() ? Number(doneAtKm) : 0,
-    };
-    if (recommendationId) payload.recommendationId = recommendationId;
+    const labels = Object.fromEntries(SERVICE_TYPES.map((item) => [item.value, item.label]));
+    const sharedNotes = notes.trim();
 
-    if (serviceType === "other") {
-      payload.customServiceName = finalServiceType;
-    }
+    try {
+      let firstId: string | undefined;
+      let invoiceWarning: string | null = null;
+      for (let index = 0; index < types.length; index += 1) {
+        const type = types[index];
+        const payload: Record<string, unknown> = {
+          serviceType: type === "other" ? "other" : type,
+          doneAt,
+          doneAtKm: doneAtKm.trim() ? Number(doneAtKm) : 0,
+        };
+        if (index === 0 && recommendationId) payload.recommendationId = recommendationId;
+        if (type === "other") payload.customServiceName = customServiceType.trim();
+        if (index === 0 && cost.trim()) payload.cost = Number(cost);
+        const extra =
+          types.length > 1
+            ? `صيانات هذه الزيارة: ${types.map((item) => (item === "other" ? customServiceType.trim() || "أخرى" : labels[item] || item)).join("، ")}`
+            : "";
+        const combined = [sharedNotes, extra].filter(Boolean).join("\n");
+        if (combined) payload.notes = combined;
 
-    if (cost.trim()) {
-      payload.cost = Number(cost);
-    }
-
-    if (notes.trim()) {
-      payload.notes = notes.trim();
-    }
-
-    logMaintenance.mutate(
-      {
-        vehicleId,
-        data: payload as any,
-      },
-      {
-        onSuccess: async (item) => {
-          if (invoice && item?.id) {
-            try {
-              await saveMaintenanceInvoice(item.id, invoice);
-            } catch (error) {
-              Alert.alert(
-                "الصيانة حُفظت بدون فاتورة",
-                error instanceof Error ? error.message : "تعذر حفظ ملف الفاتورة.",
-              );
-            }
+        const item = await logMaintenance.mutateAsync({
+          vehicleId,
+          data: payload as any,
+        });
+        if (!firstId && item?.id) firstId = item.id;
+        if (invoice && item?.id) {
+          try {
+            await saveMaintenanceInvoice(item.id, invoice);
+          } catch (error) {
+            invoiceWarning =
+              error instanceof Error ? error.message : "تعذر حفظ ملف الفاتورة.";
           }
-          queryClient.invalidateQueries({ queryKey: MAINTENANCE_LOGS_QUERY_KEY });
-          queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0] || "").includes("recommendations") });
-          queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0] || "").includes("vehicles") });
-          queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0] || "").includes("maintenance") });
-          const createdId = item?.id;
-          close();
-          showToast("تم تسجيل الصيانة");
-          if (createdId) onCreated?.(createdId);
-        },
-        onError: () => {
-          Alert.alert("خطأ", "فشل تسجيل الصيانة، حاول مجددًا.");
-        },
-      },
-    );
+        }
+      }
+      queryClient.invalidateQueries({ queryKey: MAINTENANCE_LOGS_QUERY_KEY });
+      queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0] || "").includes("recommendations") });
+      queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0] || "").includes("vehicles") });
+      queryClient.invalidateQueries({ predicate: (query) => String(query.queryKey[0] || "").includes("maintenance") });
+      const nextDue = nextDueSummaryAfterLogs({
+        serviceTypes: types,
+        lastDoneKm: doneAtKm.trim() ? Number(doneAtKm) : null,
+        lastDoneAt: doneAt,
+        labels,
+      });
+      if (invoiceWarning) {
+        Alert.alert("الصيانة حُفظت بدون فاتورة", invoiceWarning);
+      }
+      close();
+      showToast(types.length > 1 ? `تم تسجيل ${types.length} صيانات` : "تم تسجيل الصيانة");
+      void presentTypedLockScreen("maintenance_completed");
+      if (nextDue) {
+        Alert.alert("حسبنا المواعيد", nextDue);
+      }
+      if (firstId) onCreated?.(firstId);
+    } catch {
+      Alert.alert("خطأ", "فشل تسجيل الصيانة، حاول مجددًا.");
+    }
   };
 
   return (
@@ -411,20 +508,50 @@ function ManualMaintenanceModal({
             <Ionicons name="chevron-down" size={16} color={colors.mutedForeground} />
           </Pressable>
 
-          <Pressable
-            onPress={() => setPicker("service")}
-            style={[modalStyles.selectBox, { backgroundColor: colors.card, borderColor: colors.border, flexDirection: rowDir }]}
-          >
-            <View style={modalStyles.selectTextWrap}>
-              <ArabicText style={[modalStyles.selectLabel, { color: colors.mutedForeground }]}>نوع الصيانة</ArabicText>
-              <ArabicText style={[modalStyles.selectValue, { color: serviceType ? colors.foreground : colors.mutedForeground }]}>
-                {serviceType ? selectedService : "اختر نوع الصيانة"}
+          <View style={styles.fieldWrap}>
+            <ArabicText style={[styles.fieldLabel, { color: colors.foreground }]}>أنواع الصيانة</ArabicText>
+            {serviceTypesToSave.length ? (
+              <View style={[modalStyles.ocrChips, { flexDirection: rowDir }]}>
+                {serviceTypesToSave.map((value) => (
+                  <Pressable
+                    key={value}
+                    onPress={() => toggleService(value)}
+                    style={[
+                      modalStyles.ocrChip,
+                      { borderColor: colors.primary, backgroundColor: colors.primary, flexDirection: rowDir },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`إزالة ${value === "other" ? selectedService : serviceLabel(value)}`}
+                  >
+                    <Text style={[modalStyles.invoiceBtnText, { color: "#fff" }]}>
+                      {value === "other" ? selectedService : serviceLabel(value)}
+                    </Text>
+                    <Ionicons name="close" size={14} color="#fff" />
+                  </Pressable>
+                ))}
+              </View>
+            ) : (
+              <ArabicText style={[modalStyles.selectLabel, { color: colors.mutedForeground }]}>
+                اختر بند أو أكثر. من الفاتورة تقدر تضيف كل الصيانات دفعة واحدة.
               </ArabicText>
-            </View>
-            <Ionicons name="chevron-down" size={16} color={colors.mutedForeground} />
-          </Pressable>
+            )}
+            <Pressable
+              onPress={() => setPicker("service")}
+              style={[modalStyles.selectBox, { backgroundColor: colors.card, borderColor: colors.border, flexDirection: rowDir }]}
+            >
+              <View style={modalStyles.selectTextWrap}>
+                <ArabicText style={[modalStyles.selectLabel, { color: colors.mutedForeground }]}>
+                  {serviceTypesToSave.length ? "أضف صيانة ثانية" : "نوع الصيانة"}
+                </ArabicText>
+                <ArabicText style={[modalStyles.selectValue, { color: colors.mutedForeground }]}>
+                  {serviceTypesToSave.length ? "اختيار بند إضافي" : "اختر نوع الصيانة"}
+                </ArabicText>
+              </View>
+              <Ionicons name="add" size={18} color={colors.foreground} />
+            </Pressable>
+          </View>
 
-          {serviceType === "other" ? (
+          {serviceTypesToSave.includes("other") ? (
             <Field
               label="اكتب نوع الصيانة"
               value={customServiceType}
@@ -440,7 +567,15 @@ function ManualMaintenanceModal({
               <Field label="قراءة العداد" value={doneAtKm} onChangeText={setDoneAtKm} keyboardType="numeric" placeholder="45000" suffix="كم" ltr />
             </View>
             <View style={{ flex: 1 }}>
-              <Field label="التكلفة" value={cost} onChangeText={setCost} keyboardType="numeric" placeholder="اختياري" suffix="ر.س" ltr />
+              <Field
+                label={serviceTypesToSave.length > 1 ? "إجمالي الفاتورة" : "التكلفة"}
+                value={cost}
+                onChangeText={setCost}
+                keyboardType="numeric"
+                placeholder="اختياري"
+                suffix="ر.س"
+                ltr
+              />
             </View>
           </View>
 
@@ -462,18 +597,26 @@ function ManualMaintenanceModal({
                       {invoice.kind === "pdf" ? "ملف PDF" : "صورة الفاتورة"}
                     </ArabicText>
                   </View>
-                  <Pressable onPress={() => setInvoice(null)} accessibilityRole="button" accessibilityLabel="إزالة الفاتورة">
+                  <Pressable
+                    onPress={() => {
+                      setInvoice(null);
+                      setOcrStatus("idle");
+                      setOcrServices([]);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="إزالة الفاتورة"
+                  >
                     <Ionicons name="close-circle" size={20} color={colors.mutedForeground} />
                   </Pressable>
                 </View>
               ) : (
                 <ArabicText style={[modalStyles.selectLabel, { color: colors.mutedForeground }]}>
-                  أرفق صورة أو PDF للفاتورة التي تمت عليها الصيانة
+                  صوّر الفاتورة ونقرأ البنود الظاهرة عليها. راجع النوع قبل الحفظ.
                 </ArabicText>
               )}
               <View style={[modalStyles.invoiceActions, { flexDirection: rowDir }]}>
                 <Pressable
-                  onPress={() => void pickInvoiceImage("camera").then((file) => file && setInvoice(file))}
+                  onPress={() => void pickInvoiceImage("camera").then((file) => void attachInvoice(file))}
                   style={[modalStyles.invoiceBtn, { borderColor: colors.border }]}
                   accessibilityRole="button"
                   accessibilityLabel="تصوير الفاتورة"
@@ -482,7 +625,7 @@ function ManualMaintenanceModal({
                   <Text style={[modalStyles.invoiceBtnText, { color: colors.foreground }]}>كاميرا</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => void pickInvoiceImage("library").then((file) => file && setInvoice(file))}
+                  onPress={() => void pickInvoiceImage("library").then((file) => void attachInvoice(file))}
                   style={[modalStyles.invoiceBtn, { borderColor: colors.border }]}
                   accessibilityRole="button"
                   accessibilityLabel="اختيار صورة الفاتورة"
@@ -493,7 +636,7 @@ function ManualMaintenanceModal({
                 <Pressable
                   onPress={() => {
                     void pickInvoicePdf()
-                      .then((file) => file && setInvoice(file))
+                      .then((file) => void attachInvoice(file))
                       .catch(() => {
                         Alert.alert("فاتورة PDF", "تعذر اختيار الملف بدون إغلاق التطبيق.");
                       });
@@ -506,13 +649,60 @@ function ManualMaintenanceModal({
                   <Text style={[modalStyles.invoiceBtnText, { color: colors.foreground }]}>PDF</Text>
                 </Pressable>
               </View>
+              {ocrStatus === "reading" ? (
+                <View style={[modalStyles.invoicePreview, { flexDirection: rowDir }]}>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <ArabicText style={[modalStyles.selectLabel, { color: colors.mutedForeground, flex: 1 }]}>
+                    نقرأ الفاتورة...
+                  </ArabicText>
+                </View>
+              ) : null}
+              {ocrStatus === "found" && ocrServices.length ? (
+                <View style={{ gap: 8 }}>
+                  <ArabicText style={[modalStyles.selectLabel, { color: colors.foreground }]}>
+                    من الفاتورة — اضغط لإضافة أو إزالة بند
+                  </ArabicText>
+                  <View style={[modalStyles.ocrChips, { flexDirection: rowDir }]}>
+                    {ocrServices.map((value) => {
+                      const on = serviceTypesToSave.includes(value);
+                      return (
+                        <Pressable
+                          key={value}
+                          onPress={() => toggleService(value)}
+                          style={[
+                            modalStyles.ocrChip,
+                            {
+                              borderColor: on ? colors.primary : colors.border,
+                              backgroundColor: on ? colors.primary : colors.background,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              modalStyles.invoiceBtnText,
+                              { color: on ? "#fff" : colors.foreground },
+                            ]}
+                          >
+                            {serviceLabel(value)}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+              {ocrStatus === "none" ? (
+                <ArabicText style={[modalStyles.selectLabel, { color: colors.mutedForeground }]}>
+                  ما لقينا بنود واضحة على الصورة. الفاتورة محفوظة، واختر نوع الصيانة بنفسك.
+                </ArabicText>
+              ) : null}
             </View>
           </View>
 
           <Field label="ملاحظات" value={notes} onChangeText={setNotes} placeholder="أي تفاصيل إضافية عن الصيانة..." multiline />
 
           <Pressable
-            onPress={submit}
+            onPress={() => void submit()}
             disabled={logMaintenance.isPending}
             style={({ pressed }) => [
               modalStyles.submitBtn,
@@ -524,7 +714,11 @@ function ManualMaintenanceModal({
             ) : (
               <>
                 <Ionicons name="checkmark" size={18} color="#fff" />
-                <Text style={modalStyles.submitText}>حفظ الصيانة</Text>
+                <Text style={modalStyles.submitText}>
+                  {serviceTypesToSave.length > 1
+                    ? `حفظ ${serviceTypesToSave.length} صيانات`
+                    : "حفظ الصيانة"}
+                </Text>
               </>
             )}
           </Pressable>
@@ -541,10 +735,13 @@ function ManualMaintenanceModal({
         />
         <SelectSheet
           visible={picker === "service"}
-          title="اختر نوع الصيانة"
+          title={serviceTypesToSave.length ? "أضف صيانة ثانية" : "اختر نوع الصيانة"}
           options={SERVICE_TYPES}
           selectedValue={serviceType}
-          onSelect={setServiceType}
+          onSelect={(value) => {
+            addService(value);
+            setPicker(null);
+          }}
           onClose={() => setPicker(null)}
         />
       </KeyboardAvoidingView>
@@ -1132,6 +1329,15 @@ const modalStyles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   invoiceBtnText: { fontSize: 12, fontFamily: "Inter_700Bold" },
+  ocrChips: { flexWrap: "wrap", gap: 8 },
+  ocrChip: {
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    minHeight: 34,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   submitBtn: {
     minHeight: 52,
     borderRadius: 14,

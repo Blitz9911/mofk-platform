@@ -97,8 +97,11 @@ export default function VehiclesScreen() {
             const hColor = healthColor(score);
             const hLabel = healthLabel(score);
             return (
-              <Animated.View entering={FadeInDown.delay(index * 80).springify()}>
-                <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Animated.View entering={FadeInDown.delay(Math.min(index, 6) * 40).springify()}>
+                <Pressable
+                  onPress={() => router.push(`/vehicle/${item.id}`)}
+                  style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+                >
                   {/* Card Top */}
                   <View style={styles.cardTop}>
                     {/* Health score */}
@@ -192,7 +195,7 @@ export default function VehiclesScreen() {
                       <Text style={[styles.actionText, { color: colors.primary }]}>تشخيص</Text>
                     </Pressable>
                   </View>
-                </View>
+                </Pressable>
               </Animated.View>
             );
           }}

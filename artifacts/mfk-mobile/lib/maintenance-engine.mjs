@@ -163,6 +163,49 @@ export function computeScheduleStatus({
   };
 }
 
+export function describeNextDueAfterService({
+  serviceType,
+  lastDoneKm,
+  lastDoneAt,
+  label,
+} = {}) {
+  const rule = MAINTENANCE_RULES[serviceType];
+  const name = label || serviceLabelAr(serviceType);
+  if (!rule) return name ? `${name}: سجّلناها. الموعد الجاي يحتاج فاصل معتمد.` : null;
+  const due = computeNextDue({
+    lastDoneKm,
+    lastDoneAt,
+    intervalKm: rule.intervalKm,
+    intervalDays: rule.intervalDays,
+  });
+  const parts = [];
+  if (due.nextDueKm != null) parts.push(`عند ${Number(due.nextDueKm).toLocaleString("ar-SA")} كم`);
+  if (due.nextDueAt) parts.push(String(due.nextDueAt).slice(0, 10));
+  if (!parts.length) return `${name}: سجّلناها.`;
+  return `${name}: الموعد الجاي ${parts.join(" أو ")}`;
+}
+
+export function nextDueSummaryAfterLogs({
+  serviceTypes = [],
+  lastDoneKm,
+  lastDoneAt,
+  labels = {},
+} = {}) {
+  const lines = (serviceTypes || [])
+    .filter((type) => type && type !== "other")
+    .map((type) =>
+      describeNextDueAfterService({
+        serviceType: type,
+        lastDoneKm,
+        lastDoneAt,
+        label: labels[type],
+      }),
+    )
+    .filter(Boolean);
+  if (!lines.length) return "";
+  return ["سجّلنا الصيانة الحين، وهذا الموعد الجاي:", ...lines, "بننبّهك لما يقرب الموعد."].join("\n");
+}
+
 export function sourceKeyForMaintenance(serviceType) {
   return `maintenance:${serviceType}`;
 }

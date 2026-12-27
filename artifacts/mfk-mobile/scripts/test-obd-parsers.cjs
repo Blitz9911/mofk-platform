@@ -173,7 +173,7 @@ async function run() {
   assert.equal(decodeVinIdentity("JTHBZ1B13P2023392").make, "Lexus");
   assert.equal(decodeVinIdentity("1HGBH41JXMN109186").make, "Honda");
   assert.equal(decodeVinIdentity("1HGBH41JXMN109186").modelYear, 2021);
-  assert.equal(decodeVinIdentity("1HGBH41JXMN109186").model, null);
+  assert.equal(decodeVinIdentity("1HGBH41JXMN109186").model, "Civic");
   assert.equal(decodeMode09Vin("NO DATA\r>").availability, "unavailable");
   assert.equal(decodeMode09Vin("7E814490201314847424834314A584D4E313039313836\r>").vin, "1HGBH41JXMN109186");
   const monitor = decodeMonitorStatus("41018107A100\r>");
@@ -444,6 +444,17 @@ async function run() {
   assert.ok(audit.json.workingPids.includes("010C"));
   assert.ok(audit.json.commandsSent.includes("0100"));
   assert.ok(audit.text.includes("ADAPTER CAPABILITIES"));
+
+  const { MockElm327Transport } = require(path.join(root, "src/obd/services/mock-elm327-transport.ts"));
+  const mock = new MockElm327Transport();
+  const mockClient = new Elm327Client(mock);
+  const storedBefore = await mockClient.readTroubleCodes("03");
+  assert.ok(storedBefore.includes("P0133"));
+  const clearRaw = await mockClient.clearTroubleCodes();
+  assert.match(String(clearRaw).toUpperCase(), /44/);
+  assert.deepEqual(await mockClient.readTroubleCodes("03"), []);
+  assert.deepEqual(await mockClient.readTroubleCodes("07"), []);
+  assert.deepEqual(await mockClient.readTroubleCodes("0A"), []);
 }
 
 run()

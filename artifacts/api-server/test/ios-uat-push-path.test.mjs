@@ -78,22 +78,24 @@ function loadMobileAppConfig(mfkEnv) {
 test("production bundle id stays on com.mfk.diagnostics", () => {
   assert.equal(appJson.expo.ios.bundleIdentifier, "com.mfk.diagnostics");
   assert.match(appConfig, /com\.mfk\.diagnostics\.uat/);
-  assert.equal(eas.build.uat.env.MFK_PUSH_SEND_ENABLED, "false");
-  assert.equal(eas.build["testflight-uat"].env.MFK_PUSH_SEND_ENABLED, "false");
+  assert.equal(eas.build.uat.env.MFK_PUSH_SEND_ENABLED, "true");
+  assert.equal(eas.build["testflight-uat"].env.MFK_PUSH_SEND_ENABLED, "true");
+  assert.equal(eas.build.uat.env.MFK_UAT_PUSH_PROBE, "true");
+  assert.equal(eas.build["testflight-uat"].env.MFK_UAT_PUSH_PROBE, "true");
   assert.equal(eas.build.uat.env.EXPO_PUBLIC_API_BASE_URL, "https://mofk-uat-api.onrender.com");
   assert.equal(eas.build.uat.env.EXPO_PUBLIC_MFK_UAT_SUPABASE_REF, "nbuqxtasvqdnallukbyx");
 });
 
-test("UAT uses iOS build number 21 while production stays on 6", () => {
+test("UAT uses iOS build number 24 while production stays on 6", () => {
   assert.equal(appJson.expo.version, "1.0.0");
   assert.equal(appJson.expo.ios.buildNumber, "6");
   assert.equal(eas.build["testflight-uat"].autoIncrement, false);
   assert.equal(eas.build.production.autoIncrement, true);
-  assert.equal(eas.build["testflight-uat"].env.MFK_PUSH_SEND_ENABLED, "false");
+  assert.equal(eas.build["testflight-uat"].env.MFK_PUSH_SEND_ENABLED, "true");
   const uat = loadMobileAppConfig("uat");
   const production = loadMobileAppConfig(undefined);
   assert.equal(uat.ios.bundleIdentifier, "com.mfk.diagnostics.uat");
-  assert.equal(uat.ios.buildNumber, "21");
+  assert.equal(uat.ios.buildNumber, "24");
   assert.equal(uat.version, "1.0.0");
   assert.equal(production.ios.bundleIdentifier, "com.mfk.diagnostics");
   assert.equal(production.ios.buildNumber, "6");
@@ -158,22 +160,42 @@ test("token registration requires a real unexpired Supabase JWT", () => {
   assert.equal(canRegisterPushForSession({ otpMode: "sms" }).reason, "missing_supabase_session");
   assert.equal(canRegisterPushForSession({}).ok, false);
   assert.equal(canRegisterPushForSession({ accessToken: "not-a-jwt" }).reason, "missing_supabase_session");
-  assert.equal(
-    canRegisterPushForSession({
-      accessToken: unsignedJwt({
-        sub: "local-1",
-        email: "0500000000@phone.mofk.local",
-        exp: Math.floor(Date.now() / 1000) + 3600,
-      }),
-    }).reason,
-    "missing_supabase_session",
-  );
-  assert.equal(
-    canRegisterPushForSession({
-      accessToken: supabaseJwt({ email: "0500000000@phone.mofk.local" }),
-    }).reason,
-    "local_otp_forbidden",
-  );
+  const previousMfkEnv = process.env.EXPO_PUBLIC_MFK_ENV;
+  try {
+    delete process.env.EXPO_PUBLIC_MFK_ENV;
+    assert.equal(
+      canRegisterPushForSession({
+        accessToken: unsignedJwt({
+          sub: "local-1",
+          email: "0500000000@phone.mofk.local",
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
+      }).reason,
+      "missing_supabase_session",
+    );
+    assert.equal(
+      canRegisterPushForSession({
+        accessToken: supabaseJwt({ email: "0500000000@phone.mofk.local" }),
+      }).reason,
+      "local_otp_forbidden",
+    );
+    process.env.EXPO_PUBLIC_MFK_ENV = "uat";
+    assert.equal(
+      canRegisterPushForSession({
+        accessToken: supabaseJwt({ email: "0500000000@phone.mofk.local" }),
+      }).ok,
+      true,
+    );
+    assert.equal(
+      canRegisterPushForSession({
+        accessToken: supabaseJwt({ email: "0500000000@phone.mofk.local" }),
+      }).reason,
+      "uat_mock_session",
+    );
+  } finally {
+    if (previousMfkEnv === undefined) delete process.env.EXPO_PUBLIC_MFK_ENV;
+    else process.env.EXPO_PUBLIC_MFK_ENV = previousMfkEnv;
+  }
   assert.equal(
     canRegisterPushForSession({
       accessToken: supabaseJwt({ exp: Math.floor(Date.now() / 1000) - 10 }),
@@ -200,6 +222,8 @@ test("token registration requires a real unexpired Supabase JWT", () => {
 test("logout unregisters token and login does not force the iOS permission dialog", () => {
   assert.match(auth, /unregisterExpoPushToken/);
   assert.match(auth, /setAppBadgeCount\(0\)/);
+  assert.match(hook, /enableAppNotifications/);
+  assert.match(hook, /isUatClientEnv/);
   assert.equal(hook.includes("requestNotificationPermission()"), false);
   const settingsPage = readFileSync(join(root, "artifacts/mfk-mobile/app/notification-settings.tsx"), "utf8");
   assert.doesNotMatch(settingsPage, /coverAllServiceNotifications/);

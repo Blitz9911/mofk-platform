@@ -9,6 +9,11 @@ export function parseStoredNotificationEnabled(stored) {
   return stored === "1" || stored === "true";
 }
 
+export function localNotificationsEnabledFromStorage(stored, env = process.env) {
+  if ((stored == null || stored === "") && env.EXPO_PUBLIC_MFK_ENV === "uat") return true;
+  return parseStoredNotificationEnabled(stored);
+}
+
 export function shouldCreateSchedulesOnNotificationEnable() {
   return false;
 }

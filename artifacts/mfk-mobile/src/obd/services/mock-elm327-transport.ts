@@ -29,6 +29,7 @@ const MOCK_RESPONSES: Record<string, string> = {
   "010F": "7E803410F3C\r>",
   "0110": "7E80441100258\r>",
   "0111": "7E803411180\r>",
+  "01A6": "7E80641A60006DD60\r>",
   "011C": "7E803411C06\r>",
   "012F": "7E803412F66\r>",
   "0142": "7E8044142301A\r>",
@@ -66,6 +67,7 @@ const MOCK_RESPONSES: Record<string, string> = {
 export class MockElm327Transport implements Elm327Transport {
   private listeners = new Set<(chunk: string) => void>();
   private ready = true;
+  private codesCleared = false;
 
   isReady() {
     return this.ready;
@@ -73,7 +75,13 @@ export class MockElm327Transport implements Elm327Transport {
 
   async write(commandWithCarriageReturn: string) {
     const command = commandWithCarriageReturn.replace(/\r|\n/g, "").trim().toUpperCase();
-    const response = MOCK_RESPONSES[command] ?? "NO DATA\r>";
+    if (command === "04") this.codesCleared = true;
+    let response = MOCK_RESPONSES[command] ?? "NO DATA\r>";
+    if (this.codesCleared) {
+      if (command === "03" || command === "07" || command === "0A") response = "NO DATA\r>";
+      if (command === "0101") response = "41010007A100\r>";
+      if (command === "0202") response = "NO DATA\r>";
+    }
     const splitAt = Math.max(1, Math.floor(response.length / 2));
 
     setTimeout(() => {

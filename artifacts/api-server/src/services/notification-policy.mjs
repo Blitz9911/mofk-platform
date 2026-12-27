@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { lockScreenCopy as catalogLockScreenCopy } from "../../../mfk-mobile/lib/lock-screen-copy.mjs";
 import { actionUrlForType as mappedActionUrl } from "./notification-destinations.mjs";
 import { isInQuietHours } from "./notification-rules.mjs";
 
@@ -13,6 +14,7 @@ export const CLOSED_STATUSES = new Set([
 export const PUSH_TYPES = new Set([
   "maintenance_upcoming",
   "maintenance_overdue",
+  "maintenance_completed",
   "odometer_review",
   "recommendation_new",
   "recommendation_priority",
@@ -21,12 +23,18 @@ export const PUSH_TYPES = new Set([
   "document_insurance",
   "document_registration",
   "document_inspection",
+  "obd_pair_success",
   "obd_pair_error",
   "subscription_activated",
   "subscription_renewal",
   "subscription_expired",
   "subscription_payment_failed",
   "push_probe",
+  "uat_self_test",
+  "fuel_low",
+  "fuel_filled",
+  "coolant_high",
+  "battery_low",
 ]);
 
 const SEVERITY_RANK = {
@@ -51,34 +59,21 @@ export function isImportantSeverity(severity) {
 }
 
 export function lockScreenCopy(type) {
-  if (type === "push_probe") {
-    return { title: "مفك 🔧", body: "تم تفعيل إشعارات مفك بنجاح!" };
-  }
-  if (type === "dtc_new" || type === "dtc_reappeared") {
-    return { title: "تنبيه من مفك", body: "يوجد تنبيه فني في حسابك." };
-  }
-  if (String(type).startsWith("maintenance") || type === "odometer_review") {
-    return { title: "موعد صيانة سيارتك اقترب", body: "مفك يذكّرك بموعد تغيير زيت المحرك." };
-  }
-  if (String(type).startsWith("document")) {
-    return { title: "تنبيه من مفك", body: "لديك تحديث متعلق بوثائق المركبة." };
-  }
-  if (String(type).startsWith("subscription")) {
-    return { title: "تنبيه من مفك", body: "لديك تحديث متعلق بالاشتراك." };
-  }
-  if (String(type).startsWith("obd")) {
-    return { title: "تنبيه من مفك", body: "لديك تحديث متعلق بجهاز مفك." };
-  }
-  return { title: "تنبيه من مفك", body: "لديك تحديث متعلق بمركبتك." };
+  return catalogLockScreenCopy(type);
 }
 
 export function preferenceAllowsType(prefs, type) {
   if (!prefs || prefs.pushEnabled === false) return false;
-  if (type === "push_probe") return true;
+  if (type === "push_probe" || type === "uat_self_test") return true;
   if (String(type).startsWith("maintenance") || type === "odometer_review") {
     return prefs.maintenanceEnabled !== false;
   }
-  if (String(type).startsWith("dtc")) return prefs.diagnosticsEnabled !== false;
+  if (String(type).startsWith("dtc") || type === "coolant_high" || type === "battery_low") {
+    return prefs.diagnosticsEnabled !== false;
+  }
+  if (type === "fuel_low" || type === "fuel_filled") {
+    return prefs.maintenanceEnabled !== false || prefs.diagnosticsEnabled !== false;
+  }
   if (type === "recommendation_new" || type === "recommendation_priority") {
     return prefs.recommendationsEnabled !== false;
   }

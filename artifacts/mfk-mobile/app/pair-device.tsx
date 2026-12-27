@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useListVehicles } from "@workspace/api-client-react";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter, useSegments } from "expo-router";
 import React, { useMemo, useRef, useEffect, useState } from "react";
@@ -16,7 +17,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ArabicText } from "@/components/ArabicText";
 import { useColors } from "@/hooks/useColors";
-import { rowDir } from "@/lib/layout";
+import { isUatClientEnv, presentTypedLockScreen } from "@/lib/app-notifications";
+import { findVehicleByVin } from "@/lib/obd-vehicle-fill.mjs";
 import { useObdConnection } from "../src/obd/hooks/use-obd-connection";
 import type { ObdConnectionState, ObdDevice } from "../src/obd/types/obd.types";
 
@@ -60,6 +62,10 @@ export default function PairDeviceScreen() {
   const pulse = useRef(new Animated.Value(0)).current;
   const float = useRef(new Animated.Value(0)).current;
   const [showTechnical, setShowTechnical] = useState(false);
+  const pairSuccessNotice = useRef(false);
+  const pairErrorNotice = useRef(false);
+  const openedAddVehicle = useRef(false);
+  const { data: vehicles = [], isFetched: vehiclesFetched } = useListVehicles();
 
   const devices = useMemo(
     () => sortDevices(obd.devices, obd.lastSuccessfulDevice?.id),
@@ -118,6 +124,37 @@ export default function PairDeviceScreen() {
   const segments = useSegments();
   const inTabs = (segments as string[]).includes("(tabs)");
   const tabBarReserve = inTabs ? 118 : 0;
+  const uatMock = isUatClientEnv();
+
+  useEffect(() => {
+    void obd.scan();
+    // First visit only — scan() already asks for Bluetooth permission.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (connected && !pairSuccessNotice.current) {
+      pairSuccessNotice.current = true;
+      void presentTypedLockScreen("obd_pair_success");
+    }
+    if (obd.state === "error" && !pairErrorNotice.current) {
+      pairErrorNotice.current = true;
+      void presentTypedLockScreen("obd_pair_error");
+    }
+  }, [connected, obd.state]);
+
+  useEffect(() => {
+    if (!connected || openedAddVehicle.current) return;
+    if (obd.vehicleInfo?.status !== "complete") return;
+    if (!vehiclesFetched) return;
+    const saved = findVehicleByVin(vehicles, obd.vehicleInfo.vin);
+    openedAddVehicle.current = true;
+    if (saved) {
+      router.replace("/(tabs)/vehicles" as never);
+      return;
+    }
+    router.push("/add-vehicle");
+  }, [connected, obd.vehicleInfo, vehicles, vehiclesFetched, router]);
 
   const pulseScale = pulse.interpolate({
     inputRange: [0, 1],
@@ -144,13 +181,20 @@ export default function PairDeviceScreen() {
   };
 
   const primaryAction = async () => {
-    if (connected || adapterReady) {
+    if (obd.state === "permission_required" || obd.state === "bluetooth_disabled") {
+      await obd.scan();
+      return;
+    }
+    if (connected) {
+      router.replace("/(tabs)/vehicles" as never);
+      return;
+    }
+    if (adapterReady) {
       router.push("/diagnostics");
       return;
     }
     if (devices[0]) {
       await obd.connect(devices[0]);
-      router.push("/obd-connect");
       return;
     }
     await obd.scan();
@@ -180,26 +224,32 @@ export default function PairDeviceScreen() {
 
   const subtitle =
     connected
-      ? "تم الاتصال بالقطعة والسيارة. تقدر الآن تبدأ قراءة بيانات المركبة."
+      ? "حفظنا المتوفر في حسابك. تقدر تضيف رقم اللوحة لاحقاً."
       : adapterReady
         ? "القطعة متصلة، شغل السيارة أو ضع المفتاح على وضع ACC ثم أعد المحاولة."
         : "ركّب قطعة مفك، شغّل السويتش، ثم ابحث. إذا أغلقت التطبيق نعيد الربط تلقائيًا عند فتحه.";
 
   const primaryLabel =
-    connected || adapterReady
-      ? "التشخيص"
-      : busy
-        ? "جاري البحث"
-        : devices.length > 0
-          ? "الاتصال بأقرب قطعة"
-          : "البحث عن جهاز مفك";
+    obd.state === "permission_required"
+      ? "السماح بالبلوتوث"
+      : obd.state === "bluetooth_disabled"
+        ? "إعادة المحاولة بعد تفعيل البلوتوث"
+        : connected
+          ? "مركباتي"
+          : adapterReady
+          ? "التشخيص"
+          : busy
+            ? "جاري البحث"
+            : devices.length > 0
+              ? "الاتصال بأقرب قطعة"
+              : "البحث عن جهاز مفك";
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 12 + tabBarReserve, backgroundColor: colors.background }]}>
       <LinearGradient colors={pageGradient} style={StyleSheet.absoluteFill} />
       <View pointerEvents="none" style={styles.glowTop} />
 
-      <View style={[styles.topbar, { flexDirection: rowDir }]}>
+      <View style={[styles.topbar, { flexDirection: "row-reverse" }]}>
         <Pressable style={({ pressed }) => [styles.iconButton, !isDark && styles.lightIconShadow, { backgroundColor: colors.card, borderColor: subtleBorder }, pressed && styles.pressed]} onPress={goBack}>
           <Ionicons name="chevron-forward" size={20} color={colors.foreground} />
         </Pressable>
@@ -235,7 +285,7 @@ export default function PairDeviceScreen() {
           <ArabicText style={styles.heroTitle}>{title}</ArabicText>
           <ArabicText style={styles.heroSubtitle}>{subtitle}</ArabicText>
 
-          <View style={[styles.statusPill, { flexDirection: rowDir }]}>
+          <View style={[styles.statusPill, { flexDirection: "row-reverse" }]}>
             <Ionicons
               name={connected ? "checkmark-circle" : busy ? "radio-outline" : tone === "danger" ? "alert-circle-outline" : "information-circle-outline"}
               size={16}
@@ -269,7 +319,7 @@ export default function PairDeviceScreen() {
             const active = !connected && !adapterReady && index === (busy ? 1 : 0);
 
             return (
-              <View key={step} style={[styles.stepRow, { flexDirection: rowDir }]}>
+              <View key={step} style={[styles.stepRow, { flexDirection: "row-reverse" }]}>
                 <View style={[styles.stepIcon, { backgroundColor: isDark ? "rgba(255,255,255,0.07)" : "#F8FAFC", borderColor: subtleBorder }, done ? styles.stepDone : active ? styles.stepActive : null]}>
                   {done ? (
                     <Ionicons name="checkmark" size={14} color="#FFFFFF" />
@@ -295,7 +345,7 @@ export default function PairDeviceScreen() {
                 key={device.id}
                 onPress={() => void obd.connect(device)}
                 disabled={busy}
-                style={({ pressed }) => [styles.deviceRow, { backgroundColor: rowBg, borderColor: subtleBorder, flexDirection: rowDir }, pressed && styles.pressed, busy && styles.disabled]}
+                style={({ pressed }) => [styles.deviceRow, { backgroundColor: rowBg, borderColor: subtleBorder, flexDirection: "row-reverse" }, pressed && styles.pressed, busy && styles.disabled]}
               >
                 <View style={styles.deviceIcon}>
                   <Ionicons name="hardware-chip-outline" size={21} color="#FF6A00" />
@@ -322,7 +372,7 @@ export default function PairDeviceScreen() {
         </View>
 
         {obd.userMessage && (obd.state === "error" || obd.technicalError) ? (
-          <View style={[styles.errorCard, { backgroundColor: isDark ? "rgba(239,68,68,0.12)" : "#FEF2F2", borderColor: "rgba(239,68,68,0.28)", flexDirection: rowDir }]}>
+          <View style={[styles.errorCard, { backgroundColor: isDark ? "rgba(239,68,68,0.12)" : "#FEF2F2", borderColor: "rgba(239,68,68,0.28)", flexDirection: "row-reverse" }]}>
             <Ionicons name="alert-circle-outline" size={21} color="#FCA5A5" />
             <ArabicText fill style={[styles.errorText, { color: isDark ? "#FECACA" : "#991B1B" }]}>
               {obd.userMessage}
@@ -347,16 +397,26 @@ export default function PairDeviceScreen() {
           onPress={() => void primaryAction()}
           disabled={busy}
         >
-          <LinearGradient colors={heroColors} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={[styles.primaryButtonGradient, { flexDirection: rowDir }]}>
+          <LinearGradient colors={heroColors} start={{ x: 1, y: 0 }} end={{ x: 0, y: 1 }} style={[styles.primaryButtonGradient, { flexDirection: "row-reverse" }]}>
             {busy ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Ionicons name={connected || adapterReady ? "pulse-outline" : devices.length ? "link-outline" : "search-outline"} size={18} color="#FFFFFF" />
+              <Ionicons name={connected ? "car-outline" : adapterReady ? "pulse-outline" : devices.length ? "link-outline" : "search-outline"} size={18} color="#FFFFFF" />
             )}
             <Text style={styles.primaryText}>{primaryLabel}</Text>
           </LinearGradient>
         </Pressable>
 
+        {connected ? (
+          <>
+            <Pressable onPress={() => router.push("/add-vehicle")} style={({ pressed }) => [styles.secondaryButton, !isDark && styles.lightIconShadow, { backgroundColor: colors.card, borderColor: subtleBorder }, pressed && styles.pressed]}>
+              <Text style={[styles.secondaryText, { color: colors.foreground }]}>إضافة اللوحة</Text>
+            </Pressable>
+            <Pressable onPress={() => router.push("/diagnostics")} style={({ pressed }) => [styles.secondaryButton, !isDark && styles.lightIconShadow, { backgroundColor: colors.card, borderColor: subtleBorder }, pressed && styles.pressed]}>
+              <Text style={[styles.secondaryText, { color: colors.foreground }]}>التشخيص</Text>
+            </Pressable>
+          </>
+        ) : null}
         {busy ? (
           <Pressable onPress={() => void obd.stopScan()} style={({ pressed }) => [styles.secondaryButton, !isDark && styles.lightIconShadow, { backgroundColor: colors.card, borderColor: subtleBorder }, pressed && styles.pressed]}>
             <Text style={[styles.secondaryText, { color: colors.foreground }]}>إيقاف البحث</Text>
@@ -368,6 +428,14 @@ export default function PairDeviceScreen() {
         ) : devices.length > 0 && !connected ? (
           <Pressable onPress={() => void obd.scan()} style={({ pressed }) => [styles.secondaryButton, !isDark && styles.lightIconShadow, { backgroundColor: colors.card, borderColor: subtleBorder }, pressed && styles.pressed]}>
             <Text style={[styles.secondaryText, { color: colors.foreground }]}>إعادة البحث</Text>
+          </Pressable>
+        ) : null}
+        {uatMock && !connected ? (
+          <Pressable
+            onPress={() => void obd.connectMock()}
+            style={({ pressed }) => [styles.secondaryButton, !isDark && styles.lightIconShadow, { backgroundColor: colors.card, borderColor: subtleBorder }, pressed && styles.pressed]}
+          >
+            <Text style={[styles.secondaryText, { color: colors.foreground }]}>تجربة الاقتران بدون قطعة</Text>
           </Pressable>
         ) : null}
       </View>

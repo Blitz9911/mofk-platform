@@ -16,7 +16,9 @@ export type LiveTelemetryPersistPayload = {
 function metricNumber(
   metric: { status: string; value: number | string | null } | null | undefined,
 ): number | null {
-  if (!metric || metric.status !== "ok" || metric.value == null) return null;
+  if (!metric || (metric.status !== "ok" && metric.status !== "available") || metric.value == null) {
+    return null;
+  }
   const parsed = Number(metric.value);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -42,7 +44,7 @@ export function buildLiveTelemetryPayload(
     coolantTemp: roundInt(metricNumber(liveValues.coolantTemp)),
     intakeTemp: roundInt(metricNumber(liveReadings["010F"])),
     batteryV: roundDecimal(metricNumber(liveValues.controlModuleVoltage), 2),
-    fuelLevelPct: roundInt(metricNumber(liveValues.fuelLevel)),
+    fuelLevelPct: roundInt(metricNumber(liveValues.fuelLevel) ?? metricNumber(liveReadings["012F"])),
     engineLoad: roundInt(metricNumber(liveValues.engineLoad)),
     throttlePos: roundInt(metricNumber(liveValues.throttle)),
   };

@@ -1,3 +1,186 @@
+declare module "@/lib/obd-insight-alerts.mjs" {
+  export function insightNotificationRow(input: {
+    userId: string;
+    vehicleId: string;
+    type: string;
+    severity: string;
+    suffix?: string;
+  }): Record<string, unknown>;
+  export function insightAlertsFromTelemetry(
+    userId: string,
+    vehicleId: string,
+    latest: {
+      fuelLevelPct?: number | null;
+      coolantTemp?: number | null;
+      batteryV?: number | null;
+    } | null,
+  ): Array<{ type: string }>;
+  export function insightAlertsFromDtcs(
+    userId: string,
+    vehicleId: string,
+    codes: Array<{ code?: string } | string>,
+  ): Array<{ type: string }>;
+  export function liveAlertTypesFromTelemetry(latest: {
+    fuelLevelPct?: number | null;
+    coolantTemp?: number | null;
+    batteryV?: number | null;
+  } | null): string[];
+}
+
+declare module "@/lib/obd-vehicle-fill.mjs" {
+  export function isUnsetVehicleField(value: unknown): boolean;
+  export function arabicMakeName(make?: string | null): string | null;
+  export function arabicModelName(model?: string | null): string | null;
+  export function readingFromVehicleInfo(
+    vehicleInfo?: {
+      vin?: string | null;
+      fields?: Array<{ key: string; value?: string | number | null }>;
+    } | null,
+    liveReadings?: Record<string, { value?: string | number | null }> | null,
+  ): {
+    vin: string | null;
+    make: string | null;
+    model: string | null;
+    year: number | null;
+    odometerKm: number | null;
+  };
+  export function buildAddVehicleDraft(
+    reading: {
+      vin?: string | null;
+      make?: string | null;
+      model?: string | null;
+      year?: number | null;
+      odometerKm?: number | string | null;
+    },
+    brands?: Record<string, { label: string; models: string[] }>,
+  ): {
+    makeKey: string;
+    makeOther: string;
+    makeLabel: string;
+    model: string;
+    modelOther: boolean;
+    year: number | null;
+    odometerKm: string;
+    vin: string;
+  };
+  export function findVehicleByVin<T extends { vin?: string | null }>(
+    vehicles: T[] | null | undefined,
+    vin?: string | null,
+  ): T | null;
+  export function pickVehicleForObdFill<T extends { vin?: string | null }>(
+    vehicles: T[] | null | undefined,
+    vin?: string | null,
+  ): T | null;
+  export function buildObdVehicleCreateBody(reading: {
+    vin?: string | null;
+    make?: string | null;
+    model?: string | null;
+    year?: number | null;
+    odometerKm?: number | null;
+  }): {
+    make: string;
+    model: string;
+    year: number;
+    vin?: string;
+    odometerKm: number;
+    fuelType: string;
+  } | null;
+  export function buildObdVehicleFillPatch(
+    vehicle: {
+      id?: string;
+      vin?: string | null;
+      make?: string | null;
+      model?: string | null;
+      year?: number | null;
+      odometerKm?: number | null;
+    } | null,
+    reading: {
+      vin?: string | null;
+      make?: string | null;
+      model?: string | null;
+      year?: number | null;
+      odometerKm?: number | null;
+    },
+  ): Record<string, string | number> | null;
+}
+
+declare module "@/lib/invoice-ocr.mjs" {
+  export const INVOICE_SERVICE_KEYWORDS: Record<string, string[]>;
+  export function detectInvoiceServices(text: string): string[];
+  export function parseInvoiceText(text: string): {
+    available: boolean;
+    services: string[];
+    fields: {
+      date: string | null;
+      workshopName: string | null;
+      totalSar: number | null;
+      odometerKm: number | null;
+    } | null;
+  };
+  export function invoiceNotesFromParse(
+    parsed: { services?: string[] } | null | undefined,
+    labels?: Record<string, string>,
+  ): string;
+  export function invoiceImmediateReadMessage(
+    parsed: {
+      services?: string[];
+      fields?: {
+        date?: string | null;
+        odometerKm?: number | null;
+        totalSar?: number | null;
+      } | null;
+    } | null | undefined,
+    labels?: Record<string, string>,
+  ): string;
+}
+
+declare module "@/lib/fuel-fill-detect.mjs" {
+  export const MIN_FILL_JUMP_PCT: number;
+  export const DEFAULT_TANK_LITERS: number;
+  export const AUTO_FILL_COOLDOWN_MS: number;
+  export const OFFICIAL_FUEL_PRICES_SAR: { "91": number; "95": number };
+  export function isPetrolFuelType(fuelType?: string | null): boolean;
+  export function officialPricePerLiter(grade?: string | null): number;
+  export function fuelGradeFromVehicle(fuelType?: string | null, lastLog?: Record<string, unknown> | null): string;
+  export function detectFuelFillFromLive(input?: Record<string, unknown>): {
+    deltaPct: number;
+    fromPct: number;
+    toPct: number;
+    liters: number;
+    isFull: boolean;
+    tankLiters: number;
+    usedDefaultTank: boolean;
+  } | null;
+  export function recentlyAutoLogged(lastLog?: Record<string, unknown> | null, now?: number): boolean;
+  export function tankLitersFromLastFullFill(lastLog?: Record<string, unknown> | null): number | null;
+  export function buildAutoFuelLogBody(input?: Record<string, unknown>): Record<string, unknown> | null;
+}
+
+declare module "@/lib/source-health-analysis.mjs" {
+  export function pickBestOdometerKm(input?: {
+    liveKm?: number | null;
+    lastReadingKm?: number | null;
+    invoiceKm?: number | null;
+    vehicleKm?: number | null;
+  }): number | null;
+  export function latestMaintenanceSnapshot(logs?: unknown[]): {
+    serviceType: string;
+    doneAtKm: number | null;
+    doneAt: string | null;
+  } | null;
+  export function analyzeFromLatestSources(input?: Record<string, unknown>): {
+    odometerKm: number | null;
+    lastInvoice: { serviceType: string; doneAtKm: number | null; doneAt: string | null } | null;
+    liveTypes: string[];
+    upcoming: Array<Record<string, unknown>>;
+    overdue: Array<Record<string, unknown>>;
+    evaluation: Record<string, unknown>;
+    briefAr: string;
+    sources: { lastInvoice: boolean; lastReading: boolean; live: boolean };
+  };
+  export function invoiceLiveAnalysisMessage(input?: Record<string, unknown>): string;
+}
+
 declare module "@/lib/maintenance-engine.mjs" {
   export const LIFECYCLE_STATUSES: string[];
   export const OPEN_STATUSES: string[];
@@ -31,6 +214,18 @@ declare module "@/lib/maintenance-engine.mjs" {
     intervalKm?: number | null;
     intervalDays?: number | null;
   }): { nextDueKm: number | null; nextDueAt: string | null };
+  export function describeNextDueAfterService(input: {
+    serviceType?: string;
+    lastDoneKm?: number | null;
+    lastDoneAt?: string | Date | null;
+    label?: string;
+  }): string | null;
+  export function nextDueSummaryAfterLogs(input: {
+    serviceTypes?: string[];
+    lastDoneKm?: number | null;
+    lastDoneAt?: string | Date | null;
+    labels?: Record<string, string>;
+  }): string;
   export function computeScheduleStatus(input: {
     nextDueKm?: number | null;
     nextDueAt?: string | null;
@@ -148,6 +343,10 @@ declare module "@/lib/vehicle-health-engine.mjs" {
 
 declare module "@/lib/notification-preference-policy.mjs" {
   export function parseStoredNotificationEnabled(stored: unknown): boolean;
+  export function localNotificationsEnabledFromStorage(
+    stored: unknown,
+    env?: Record<string, string | undefined>,
+  ): boolean;
   export function shouldCreateSchedulesOnNotificationEnable(): boolean;
   export function shouldCreateSchedulesOnPreferencePatch(input?: {
     coverAllServices?: boolean;

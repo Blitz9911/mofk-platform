@@ -1,9 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useListDtcCodes, useListVehicles } from "@workspace/api-client-react";
+import {
+  getListDtcCodesQueryKey,
+  useClearDtcCode,
+  useListDtcCodes,
+  useListVehicles,
+} from "@workspace/api-client-react";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Platform,
   Pressable,
@@ -19,6 +26,7 @@ import { useColors } from "@/hooks/useColors";
 import { rowDir } from "@/lib/layout";
 import { smoothBack } from "@/lib/navigation";
 import { exportPdf } from "@/lib/pdf-export";
+import { useObdConnection } from "@/src/obd";
 
 const SEVERITY: Record<string, { color: string; label: string; icon: string }> = {
   critical: { color: "#ef4444", label: "حرج", icon: "alert-circle" },
@@ -43,6 +51,52 @@ export default function DtcScreen() {
 
   const { data: vehicles } = useListVehicles();
   const { data: dtcs, isLoading } = useListDtcCodes({ status, vehicleId });
+  const queryClient = useQueryClient();
+  const clearDtc = useClearDtcCode();
+  const obd = useObdConnection();
+  const connected = obd.state === "vehicle_connected";
+
+  const confirmClear = (item: { id: string; code: string }) => {
+    Alert.alert(
+      `مسح ${item.code}`,
+      connected
+        ? "سيُرسل أمر المسح للسيارة (كل الأكواد المخزّنة) ويُحدَّث السجل."
+        : "سيُزال من السجل فقط. اربط القطعة لمسحه من وحدة التحكم.",
+      [
+        { text: "إلغاء", style: "cancel" },
+        {
+          text: "مسح",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              try {
+                if (connected) {
+                  const result = await obd.clearTroubleCodesAfterConfirmation();
+                  const remaining = result && typeof result === "object" ? result : null;
+                  if (remaining && remaining.accepted === false) {
+                    Alert.alert("لم يُمسح", "السيارة لم تؤكد المسح. شغّل المحرك أو ACC ثم أعد المحاولة.");
+                    return;
+                  }
+                  if (remaining && remaining.remainingStored) {
+                    Alert.alert("بقي رمز مخزّن", "العطل ما زال موجوداً في السيارة أو يحتاج تشغيل المحرك.");
+                    await queryClient.invalidateQueries({ queryKey: getListDtcCodesQueryKey() });
+                    return;
+                  }
+                  if (remaining && remaining.remainingPermanent && !remaining.remainingStored) {
+                    Alert.alert("تم المسح", "الرموز الدائمة تبقى حتى يختفي العطل. أُزيل من السجل النشط.");
+                  }
+                }
+                await clearDtc.mutateAsync({ dtcId: item.id });
+                await queryClient.invalidateQueries({ queryKey: getListDtcCodesQueryKey() });
+              } catch {
+                Alert.alert("تعذر المسح", "لم يُحدَّث السجل. أعد المحاولة.");
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
 
   const topPad = Platform.OS === "web" ? 67 : insets.top;
 
@@ -216,11 +270,18 @@ export default function DtcScreen() {
                 )}
 
                 <View style={[styles.dtcFooter, { flexDirection: rowDir }]}>
-                  {action && (
+                  {status === "active" ? (
+                    <Pressable
+                      onPress={() => confirmClear(item)}
+                      style={[styles.actionBtn, { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }]}
+                    >
+                      <Text style={[styles.actionBtnText, { color: colors.foreground }]}>مسح</Text>
+                    </Pressable>
+                  ) : action ? (
                     <Pressable style={[styles.actionBtn, { backgroundColor: s.color }]}>
                       <Text style={styles.actionBtnText}>{action.label}</Text>
                     </Pressable>
-                  )}
+                  ) : null}
                   <View style={styles.dtcMeta}>
                     {item.vehicleMake && (
                       <ArabicText style={[styles.metaText, { color: colors.mutedForeground }]}>

@@ -43,6 +43,7 @@ type FuelLog = {
   fuelGrade: string;
   stationNameAr?: string;
   notes?: string;
+  isFull?: boolean;
   consumption: FuelConsumption | null;
 };
 
@@ -62,16 +63,14 @@ const PERIOD_LABELS: Record<"week" | "month" | "year" | "all", string> = {
   all: "الكل",
 };
 
-const GRADE_LABELS: Record<"91" | "95" | "diesel", string> = {
+const GRADE_LABELS: Record<"91" | "95", string> = {
   "91": "91",
   "95": "95",
-  diesel: "ديزل",
 };
 
-const FUEL_PRICES: Record<"91" | "95" | "diesel", string> = {
+const FUEL_PRICES: Record<"91" | "95", string> = {
   "91": "2.18",
   "95": "2.33",
-  diesel: "1.66",
 };
 
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
@@ -145,11 +144,13 @@ function AddFuelModal({
   visible,
   vehicles,
   defaultVehicleId,
+  editing,
   onClose,
 }: {
   visible: boolean;
   vehicles: any[];
   defaultVehicleId: string | null;
+  editing?: FuelLog | null;
   onClose: () => void;
 }) {
   const colors = useColors();
@@ -161,7 +162,7 @@ function AddFuelModal({
   const [odometerKm, setOdometerKm] = useState("");
   const [totalCostSar, setTotalCostSar] = useState("");
   const [liters, setLiters] = useState("");
-  const [fuelGrade, setFuelGrade] = useState<"91" | "95" | "diesel">("91");
+  const [fuelGrade, setFuelGrade] = useState<"91" | "95">("91");
   const [isFull, setIsFull] = useState(true);
   const [pricePerLiterSar, setPricePerLiterSar] = useState(FUEL_PRICES["91"]);
   const [stationNameAr, setStationNameAr] = useState("");
@@ -181,10 +182,30 @@ function AddFuelModal({
     setNotes("");
   };
 
+  React.useEffect(() => {
+    if (!visible) return;
+    if (!editing) {
+      reset();
+      return;
+    }
+    const grade = editing.fuelGrade === "95" ? "95" : "91";
+    const price = FUEL_PRICES[grade];
+    setVehicleId(editing.vehicleId);
+    setOdometerKm(String(editing.odometerKm || ""));
+    setLiters(String(editing.liters || ""));
+    setFuelGrade(grade);
+    setPricePerLiterSar(price);
+    setTotalCostSar((Number(editing.liters) * Number(price)).toFixed(2));
+    setIsFull(editing.isFull !== false);
+    setStationNameAr(editing.stationNameAr || "");
+    setFilledAt(localIsoDate(new Date(editing.filledAt)));
+    setNotes(editing.notes || "");
+  }, [visible, editing?.id]);
+
   const mutation = useMutation({
     mutationFn: () =>
-      apiFetch<FuelLog>("/api/fuel", {
-        method: "POST",
+      apiFetch<FuelLog>(editing ? `/api/fuel/${editing.id}` : "/api/fuel", {
+        method: editing ? "PATCH" : "POST",
         body: JSON.stringify({
           vehicleId,
           odometerKm: odometerKm ? Number(odometerKm) : undefined,
@@ -200,7 +221,7 @@ function AddFuelModal({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["fuel-logs"] });
       queryClient.invalidateQueries({ queryKey: ["fuel-stats"] });
-      showToast("تم حفظ التعبئة");
+      showToast(editing ? "تم تعديل التعبئة" : "تم حفظ التعبئة");
       reset();
       onClose();
     },
@@ -214,19 +235,33 @@ function AddFuelModal({
     setLiters(calculateLiters(value, pricePerLiterSar));
   };
 
-  const updateFuelGrade = (grade: "91" | "95" | "diesel") => {
+  const updateFuelGrade = (grade: "91" | "95") => {
     const price = FUEL_PRICES[grade];
     setFuelGrade(grade);
     setPricePerLiterSar(price);
-    setLiters(calculateLiters(totalCostSar, price));
+    if (editing) {
+      const amount = Number(liters);
+      if (Number.isFinite(amount) && amount > 0) setTotalCostSar((amount * Number(price)).toFixed(2));
+    } else {
+      setLiters(calculateLiters(totalCostSar, price));
+    }
+  };
+
+  const updateLiters = (value: string) => {
+    setLiters(value);
+    const amount = Number(value);
+    const price = Number(pricePerLiterSar);
+    if (Number.isFinite(amount) && amount > 0 && price > 0) {
+      setTotalCostSar((amount * price).toFixed(2));
+    }
   };
 
   const canSubmit =
     Boolean(vehicleId) &&
     Number(odometerKm) > 0 &&
-    Number(totalCostSar) > 0 &&
     Number(pricePerLiterSar) > 0 &&
-    Number(liters) > 0;
+    Number(liters) > 0 &&
+    (Boolean(editing) || Number(totalCostSar) > 0);
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -238,7 +273,9 @@ function AddFuelModal({
           <Pressable onPress={onClose} style={styles.iconBtn}>
             <Ionicons name="close" size={22} color={colors.foreground} />
           </Pressable>
-          <Text style={[styles.modalTitle, { color: colors.foreground }]}>تسجيل تعبئة جديدة</Text>
+          <Text style={[styles.modalTitle, { color: colors.foreground }]}>
+            {editing ? "تعديل التعبئة" : "تسجيل تعبئة جديدة"}
+          </Text>
           <View style={{ width: 34 }} />
         </View>
 
@@ -301,7 +338,7 @@ function AddFuelModal({
           <View style={styles.fieldWrap}>
             <Text style={[styles.fieldLabel, { color: colors.foreground }]}>نوع الوقود</Text>
             <View style={styles.gradeRow}>
-              {(["91", "95", "diesel"] as const).map((grade) => (
+              {(["91", "95"] as const).map((grade) => (
                 <Pressable
                   key={grade}
                   onPress={() => updateFuelGrade(grade)}
@@ -331,10 +368,25 @@ function AddFuelModal({
             </View>
           </View>
 
-          <View style={[styles.litersPreview, { backgroundColor: `${colors.primary}12`, borderColor: `${colors.primary}32` }]}>
-            <Text style={[styles.litersValue, { color: colors.primary }]}>{liters || "0.00"} لتر</Text>
-            <Text style={[styles.litersLabel, { color: colors.mutedForeground }]}>الكمية المحسوبة تلقائيًا</Text>
-          </View>
+          {editing ? (
+            <Field
+              label="الكمية (لتر)"
+              value={liters}
+              onChangeText={updateLiters}
+              placeholder="مثال: 40"
+              keyboardType="decimal-pad"
+            />
+          ) : (
+            <View style={[styles.litersPreview, { backgroundColor: `${colors.primary}12`, borderColor: `${colors.primary}32` }]}>
+              <Text style={[styles.litersValue, { color: colors.primary }]}>{liters || "0.00"} لتر</Text>
+              <Text style={[styles.litersLabel, { color: colors.mutedForeground }]}>الكمية المحسوبة تلقائيًا من المبلغ</Text>
+            </View>
+          )}
+          {editing && String(editing.notes || "").includes("تلقائية") ? (
+            <Text style={[styles.fieldHint, { color: colors.mutedForeground }]}>
+              هذي تعبئة من القطعة. الكمية تقديرية وتقدر تعدّلها، والسعر يبقى حسب 91 أو 95.
+            </Text>
+          ) : null}
 
           <Field label="اسم المحطة" value={stationNameAr} onChangeText={setStationNameAr} placeholder="اختياري" />
           <Field label="ملاحظات" value={notes} onChangeText={setNotes} placeholder="اختياري" multiline />
@@ -347,7 +399,11 @@ function AddFuelModal({
               { backgroundColor: colors.primary, opacity: !canSubmit || mutation.isPending ? 0.55 : 1 },
             ]}
           >
-            {mutation.isPending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>حفظ التعبئة</Text>}
+            {mutation.isPending ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.primaryText}>{editing ? "حفظ التعديل" : "حفظ التعبئة"}</Text>
+            )}
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -403,6 +459,7 @@ export default function FuelScreen() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [period, setPeriod] = useState<"week" | "month" | "year" | "all">("month");
   const [modalVisible, setModalVisible] = useState(false);
+  const [editingLog, setEditingLog] = useState<FuelLog | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const activeVehicleId = selectedVehicleId ?? vehicles[0]?.id ?? null;
@@ -500,7 +557,10 @@ export default function FuelScreen() {
           </ArabicText>
         </View>
         <Pressable
-          onPress={() => setModalVisible(true)}
+          onPress={() => {
+            setEditingLog(null);
+            setModalVisible(true);
+          }}
           style={[styles.headerAdd, { backgroundColor: colors.primary }]}
           accessibilityRole="button"
           accessibilityLabel="تسجيل تعبئة جديدة"
@@ -706,6 +766,17 @@ export default function FuelScreen() {
                   <View style={styles.logBody}>
                     <View style={[styles.logTop, { flexDirection: rowDir }]}>
                       <Pressable
+                        onPress={() => {
+                          setEditingLog(log);
+                          setModalVisible(true);
+                        }}
+                        style={styles.deleteBtn}
+                        accessibilityRole="button"
+                        accessibilityLabel="تعديل التعبئة"
+                      >
+                        <Ionicons name="create-outline" size={16} color={colors.primary} />
+                      </Pressable>
+                      <Pressable
                         onPress={() =>
                           Alert.alert("حذف السجل؟", "لا يمكن التراجع عن الحذف.", [
                             { text: "إلغاء", style: "cancel" },
@@ -720,7 +791,7 @@ export default function FuelScreen() {
                       </Pressable>
                       <View style={[styles.gradeBadge, { backgroundColor: `${colors.primary}18` }]}>
                         <ArabicText style={[styles.gradeBadgeText, { color: colors.primary }]}>
-                          {GRADE_LABELS[log.fuelGrade as "91" | "95" | "diesel"] || log.fuelGrade}
+                          {GRADE_LABELS[log.fuelGrade as "91" | "95"] || (log.fuelGrade === "diesel" ? "بنزين" : log.fuelGrade)}
                         </ArabicText>
                       </View>
                       <View style={styles.logText}>
@@ -728,6 +799,7 @@ export default function FuelScreen() {
                         <ArabicText style={[styles.logMeta, { color: colors.mutedForeground }]}>
                           {formatDate(log.filledAt)}
                           {log.stationNameAr ? ` • ${log.stationNameAr}` : ""}
+                          {String(log.notes || "").includes("تلقائية") ? " • من القطعة" : ""}
                         </ArabicText>
                       </View>
                     </View>
@@ -773,7 +845,11 @@ export default function FuelScreen() {
         visible={modalVisible}
         vehicles={vehicles}
         defaultVehicleId={activeVehicleId}
-        onClose={() => setModalVisible(false)}
+        editing={editingLog}
+        onClose={() => {
+          setModalVisible(false);
+          setEditingLog(null);
+        }}
       />
     </View>
   );

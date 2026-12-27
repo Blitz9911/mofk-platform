@@ -45,9 +45,23 @@ export default function ObdDiagnosticsScreen() {
                 text: "مسح الأكواد",
                 style: "destructive",
                 onPress: () => {
-                  void obd.clearTroubleCodesAfterConfirmation().catch(() => {
-                    Alert.alert("تعذر المسح", "لم يتم إرسال الأمر.");
-                  });
+                  void obd.clearTroubleCodesAfterConfirmation()
+                    .then((result) => {
+                      const remaining = result && typeof result === "object" ? result : null;
+                      Alert.alert(
+                        remaining && remaining.accepted === false ? "لم يُمسح" : "نتيجة المسح",
+                        remaining && remaining.accepted === false
+                          ? "السيارة لم تؤكد المسح. شغّل المحرك أو ACC ثم أعد المحاولة."
+                          : remaining && remaining.remainingStored
+                            ? "بقي رمز مخزّن. العطل ما زال موجوداً أو يحتاج تشغيل المحرك."
+                            : remaining && remaining.remainingPermanent
+                              ? "تم مسح المخزّن. الرموز الدائمة تبقى حتى يختفي العطل."
+                              : "تم مسح أكواد الأعطال من السيارة والسجل.",
+                      );
+                    })
+                    .catch(() => {
+                      Alert.alert("تعذر المسح", "لم يتم إرسال الأمر.");
+                    });
                 },
               },
             ]);

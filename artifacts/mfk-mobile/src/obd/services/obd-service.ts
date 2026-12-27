@@ -1,5 +1,5 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, NativeEventSubscription } from "react-native";
-
 import { MfkBleManager } from "../ble/ble-manager";
 import { requestBlePermissions } from "../ble/ble-permissions";
 import { Elm327Client } from "../elm327/elm327-client";
@@ -37,6 +37,29 @@ import type {
   VehicleInfoField,
   VehicleInformation,
 } from "../types/diagnostics.types";
+
+function waitMs(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isMode04Accepted(raw: string) {
+  const upper = String(raw || "").toUpperCase();
+  if (!upper.trim()) return false;
+  if (/7F04|7F 04/.test(upper.replace(/\s+/g, " "))) return false;
+  if (upper.includes("UNABLE TO CONNECT") || upper.includes("NO DATA") || upper.includes("?")) return false;
+  return upper.includes("44") || /\bOK\b/.test(upper);
+}
+
+const LAST_OBD_DEVICE_KEY = "mfk-last-obd-device";
+const SESSION_KEEP_STATES = new Set([
+  "connecting",
+  "discovering_services",
+  "initializing_elm327",
+  "vehicle_searching",
+  "vehicle_connected",
+  "vehicle_not_ready",
+  "recovering",
+]);
 
 const emptyLiveValues: LiveObdValues = {
   rpm: null,
@@ -176,18 +199,46 @@ export class ObdService {
       if (!this.userDisconnect) this.scheduleReconnect();
     });
     this.appStateSubscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active") this.stopPolling();
+      if (this.userDisconnect) return;
       if (state === "active") {
-        if (this.userDisconnect) return;
-        if (this.ble.isReady() && this.snapshot.state === "vehicle_connected" && this.wantsLivePolling()) {
+        if (this.ble.isReady() && this.snapshot.state === "vehicle_connected") {
           this.startPolling();
           return;
         }
+        if (this.ble.isReady() && SESSION_KEEP_STATES.has(this.snapshot.state)) return;
         if (this.snapshot.selectedDevice || this.snapshot.lastSuccessfulDevice) {
           this.scheduleReconnect();
         }
       }
     });
+    void this.restoreLastDevice();
+  }
+
+  private async restoreLastDevice() {
+    try {
+      const raw = await AsyncStorage.getItem(LAST_OBD_DEVICE_KEY);
+      if (!raw) return;
+      const device = JSON.parse(raw) as ObdDevice;
+      if (!device?.id) return;
+      this.setSnapshot({
+        lastSuccessfulDevice: this.snapshot.lastSuccessfulDevice ?? device,
+        selectedDevice: this.snapshot.selectedDevice ?? device,
+      });
+      if (!this.userDisconnect && this.snapshot.state === "idle") {
+        this.scheduleReconnect();
+      }
+    } catch {
+      /* keep a cold start if the cache is unreadable */
+    }
+  }
+
+  private async rememberLastDevice(device: ObdDevice | null) {
+    if (!device?.id) return;
+    try {
+      await AsyncStorage.setItem(LAST_OBD_DEVICE_KEY, JSON.stringify(device));
+    } catch {
+      /* session stay-alive still works in memory */
+    }
   }
 
   subscribe(listener: (snapshot: ObdSnapshot) => void) {
@@ -207,6 +258,9 @@ export class ObdService {
   }
 
   async scan() {
+    if (this.ble.isReady() && SESSION_KEEP_STATES.has(this.snapshot.state)) {
+      return;
+    }
     const permission = await this.requestPermissions();
     if (!permission.granted) return;
 
@@ -271,8 +325,9 @@ export class ObdService {
       liveReadings: buildLiveReadingCatalog(initResult.supportedPids),
       userMessage: "تم الاتصال بالسيارة",
     });
+    this.backgroundLiveDesired = true;
     await this.readVinAfterConnect();
-    if (this.wantsLivePolling()) this.startPolling();
+    this.startPolling();
   }
 
   async disconnect() {
@@ -462,6 +517,7 @@ export class ObdService {
             ? `اكتمل الفحص · ${codes.length} أعطال`
             : "اكتمل الفحص · الإطارات إن وُجدت في وحدة TPMS",
       });
+      /* Persist + notify from telemetry sync so a failed Mode 04 rescan does not spam. */
     } catch (error) {
       this.setSnapshot({
         dtcScan: {
@@ -680,10 +736,28 @@ export class ObdService {
     if (!this.client) throw new Error("ELM327 client is not ready");
     this.pausePollingFor("diagnostics");
     try {
-      const raw = await this.sendTraced("04", { timeoutMs: 8_000, retries: 0, priority: ELM_PRIORITY.critical });
-      this.setSnapshot({ userMessage: "تم إرسال مسح الأكواد. المسح لا يعني إصلاح العطل." });
+      let raw = "";
+      let accepted = false;
+      for (let attempt = 0; attempt < 2 && !accepted; attempt += 1) {
+        raw = await this.sendTraced("04", { timeoutMs: 12_000, retries: 0, priority: ELM_PRIORITY.critical });
+        accepted = isMode04Accepted(raw);
+        if (!accepted) await waitMs(700);
+      }
+      await waitMs(1_800);
       await this.runDiagnosticScan();
-      return raw;
+      const codes = this.snapshot.dtcScan?.codes ?? [];
+      const stored = codes.filter((item) => item.status === "stored");
+      const permanent = codes.filter((item) => item.status === "permanent");
+      this.setSnapshot({
+        userMessage: !accepted
+          ? "السيارة لم تؤكد المسح. شغّل المحرك أو ACC ثم أعد المحاولة."
+          : stored.length
+            ? "أُرسل المسح وبقي رمز مخزّن. العطل ما زال موجوداً أو المحرك يحتاج تشغيل."
+            : permanent.length
+              ? "تم مسح الأكواد المخزّنة. الرموز الدائمة تبقى حتى يختفي العطل."
+              : "تم مسح أكواد الأعطال من السيارة.",
+      });
+      return { accepted, raw, remainingStored: stored.length, remainingPermanent: permanent.length };
     } finally {
       this.releaseOccupancy("diagnostics");
     }
@@ -978,30 +1052,75 @@ export class ObdService {
     }
 
     const identity = decodeVinIdentity(decoded.vin);
+    const fields: VehicleInfoField[] = [
+      {
+        key: "vin",
+        section: "vehicle",
+        labelAr: "رقم الهيكل",
+        labelEn: "VIN",
+        value: decoded.vin,
+        availability: decoded.availability === "ok" ? "ok" : decoded.availability === "malformed" ? "malformed" : "unavailable",
+      },
+      {
+        key: "make",
+        section: "vehicle",
+        labelAr: "الشركة",
+        labelEn: "Make",
+        value: identity?.make ?? null,
+        availability: decoded.availability !== "ok" ? "unavailable" : identity?.make ? "ok" : "unsupported",
+      },
+      {
+        key: "model",
+        section: "vehicle",
+        labelAr: "الموديل",
+        labelEn: "Model",
+        value: identity?.model ?? null,
+        availability: decoded.availability !== "ok" ? "unavailable" : identity?.model ? "ok" : "unsupported",
+      },
+      {
+        key: "modelYear",
+        section: "vehicle",
+        labelAr: "سنة الصنع",
+        labelEn: "Model Year",
+        value: identity?.modelYear ? String(identity.modelYear) : null,
+        availability: decoded.availability !== "ok" ? "unavailable" : identity?.modelYear ? "ok" : "unsupported",
+      },
+    ];
+
+    try {
+      const raw = await this.sendTraced("01A6", {
+        timeoutMs: 4_000,
+        retries: 0,
+        priority: ELM_PRIORITY.userAction,
+      });
+      const odometer = decodeMode01Pid("01A6", raw);
+      fields.push({
+        key: "odometerKm",
+        section: "vehicle",
+        labelAr: "عداد المسافة",
+        labelEn: "Odometer",
+        value: odometer.status === "ok" && odometer.value != null ? String(odometer.value) : null,
+        availability: odometer.status === "ok" ? "ok" : "unavailable",
+      });
+      if (odometer.status === "ok") this.updateLiveValue("01A6", odometer);
+    } catch {
+      fields.push({
+        key: "odometerKm",
+        section: "vehicle",
+        labelAr: "عداد المسافة",
+        labelEn: "Odometer",
+        value: null,
+        availability: "unavailable",
+      });
+    }
+
     this.setSnapshot({
       vehicleInfo: {
         status: "complete",
         vin: decoded.vin,
         errorMessage: decoded.availability === "ok" ? null : "تعذر قراءة VIN بعد الاتصال. افتح معلومات المركبة لإعادة المحاولة.",
         updatedAt: Date.now(),
-        fields: [
-          {
-            key: "vin",
-            section: "vehicle",
-            labelAr: "رقم الهيكل",
-            labelEn: "VIN",
-            value: decoded.vin,
-            availability: decoded.availability === "ok" ? "ok" : decoded.availability === "malformed" ? "malformed" : "unavailable",
-          },
-          {
-            key: "make",
-            section: "vehicle",
-            labelAr: "الشركة",
-            labelEn: "Make",
-            value: identity?.make ?? null,
-            availability: decoded.availability !== "ok" ? "unavailable" : identity?.make ? "ok" : "unsupported",
-          },
-        ],
+        fields,
       },
       userMessage: decoded.availability === "ok" ? "تم قراءة رقم الهيكل" : "تم الاتصال. تعذر قراءة VIN حالياً",
     });
@@ -1041,9 +1160,13 @@ export class ObdService {
         userMessage: vehicleMessage,
       });
       this.reconnectAttempt = 0;
+      if (initResult.adapterConnected) {
+        await this.rememberLastDevice(device);
+      }
       if (initResult.vehicleConnected) {
+        this.backgroundLiveDesired = true;
         await this.readVinAfterConnect();
-        if (this.wantsLivePolling()) this.startPolling();
+        this.startPolling();
       }
     } catch (error) {
       this.setSnapshot({
@@ -1060,15 +1183,7 @@ export class ObdService {
 
   private scheduleReconnect() {
     const delays = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
-    if (this.reconnectAttempt >= delays.length) {
-      this.setSnapshot({
-        state: "error",
-        userMessage: "تعذر إعادة الاتصال. ابحث عن القطعة مرة أخرى",
-      });
-      return;
-    }
-
-    const delay = delays[this.reconnectAttempt];
+    const delay = delays[Math.min(this.reconnectAttempt, delays.length - 1)];
     this.reconnectAttempt += 1;
     this.setSnapshot({
       state: "recovering",

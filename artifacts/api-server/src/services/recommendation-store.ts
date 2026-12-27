@@ -12,6 +12,7 @@ import {
   vehiclesTable,
 } from "@workspace/db";
 import { isAnomalyDetectionEnabled, isHealthIntelligenceEnabled } from "../lib/health-intelligence-flags";
+import { notifyEvaluationAlerts } from "./notification-events";
 import {
   applyMaintenanceToRecommendations,
   buildDtcRecommendation,
@@ -227,6 +228,14 @@ export async function persistEvaluation(vehicleId: string, userId: string) {
       })
       .where(eq(recommendationsTable.id, update.id));
   }
+
+  await notifyEvaluationAlerts({
+    userId,
+    vehicleId,
+    inserts,
+    updates,
+    previousById: new Map(existingMapped.map((row) => [row.id, row])),
+  }).catch(() => null);
 
   const rows = await db
     .select()

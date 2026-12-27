@@ -7,8 +7,10 @@ import { useAuth } from "@/context/AuthContext";
 import {
   clearLastNotificationResponse,
   consumePendingNotificationRoute,
+  enableAppNotifications,
   getNotificationPermission,
   getNotificationsEnabled,
+  isUatClientEnv,
   osNotificationsAvailable,
   peekLastNotificationResponse,
   peekPendingNotificationRoute,
@@ -54,6 +56,7 @@ export function useAppNotifications() {
     queryKey: ["notification-pref"],
     queryFn: getNotificationsEnabled,
   });
+  const armedUatUserId = useRef<string | undefined>(undefined);
 
   const notificationsQuery = useQuery({
     queryKey: ["notifications"],
@@ -66,6 +69,7 @@ export function useAppNotifications() {
     let cancelled = false;
     const previous = previousUserId.current;
     previousUserId.current = user?.userId;
+    if (!user) armedUatUserId.current = undefined;
 
     const syncRegistration = async () => {
       if (previous && previous !== user?.userId) {
@@ -80,6 +84,13 @@ export function useAppNotifications() {
       const permission = await getNotificationPermission();
       if (permission.granted) await registerExpoPushToken();
     };
+
+    if (user && isUatClientEnv() && armedUatUserId.current !== user.userId) {
+      armedUatUserId.current = user.userId;
+      void enableAppNotifications().then(() => {
+        queryClient.invalidateQueries({ queryKey: ["notification-pref"] });
+      });
+    }
 
     void syncRegistration();
     const sub = AppState.addEventListener("change", (state) => {

@@ -19,7 +19,7 @@ import { authApi, useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { rowDir } from "@/lib/layout";
 import { smoothBack } from "@/lib/navigation";
-import { formatPhoneAuthError } from "@/lib/supabase";
+import { DEV_PHONE_OTP_CODE, formatPhoneAuthError, isMockPhoneOtpEnabled } from "@/lib/supabase";
 
 const OTP_LENGTH = 6;
 
@@ -38,6 +38,7 @@ export default function VerifyScreen() {
 
   const phone = typeof params.phone === "string" ? params.phone : "";
   const mode = params.mode === "register" ? "register" : "login";
+  const isMockOtp = isMockPhoneOtpEnabled();
 
   const [code, setCode] = useState("");
   const [seconds, setSeconds] = useState(45);
@@ -151,7 +152,9 @@ export default function VerifyScreen() {
         <View style={styles.hero}>
           <ArabicText style={styles.title}>أدخل رمز التحقق</ArabicText>
           <ArabicText style={styles.description}>
-            أرسلنا رمزًا مكونًا من 6 أرقام إلى
+            {isMockOtp
+              ? `وضع الاختبار مفعل. استخدم الرمز ${DEV_PHONE_OTP_CODE} للمتابعة.`
+              : "أرسلنا رمزًا مكونًا من 6 أرقام إلى"}
           </ArabicText>
           <Text style={styles.phoneLine}>{maskedPhone}</Text>
         </View>

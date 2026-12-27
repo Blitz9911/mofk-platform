@@ -3,9 +3,15 @@ import { isVerifiedPaymentEvent } from "./notification-rules.mjs";
 import {
   actionUrlForType,
   isClosedStatus,
+  lockScreenCopy,
   notificationTypeForRecommendation,
   severityRank,
 } from "./notification-policy.mjs";
+
+function catalogFields(type: string) {
+  const copy = lockScreenCopy(type);
+  return { titleAr: copy.title, bodyAr: copy.body };
+}
 
 type RecLike = {
   id?: string;
@@ -37,8 +43,7 @@ export async function notifyEvaluationAlerts(input: {
       vehicleId: input.vehicleId,
       type,
       severity: rec.severity ?? "info",
-      titleAr: rec.titleAr || "تنبيه",
-      bodyAr: rec.descriptionAr ?? null,
+      ...catalogFields(type),
       actionUrl: actionUrlForType(type),
       sourceKey: rec.sourceKey || rec.id || null,
     }).catch(() => null);
@@ -61,8 +66,7 @@ export async function notifyEvaluationAlerts(input: {
         vehicleId: input.vehicleId,
         type: "recommendation_priority",
         severity: merged.severity ?? "warning",
-        titleAr: merged.titleAr || "تغيّر أولوية توصية",
-        bodyAr: merged.descriptionAr ?? null,
+        ...catalogFields("recommendation_priority"),
         actionUrl: actionUrlForType("recommendation_priority"),
         sourceKey: `${merged.sourceKey || update.id}:priority:${merged.severity}`,
       }).catch(() => null);
@@ -77,8 +81,7 @@ export async function notifyEvaluationAlerts(input: {
       vehicleId: input.vehicleId,
       type,
       severity: merged.severity ?? "info",
-      titleAr: merged.titleAr || "تنبيه صيانة",
-      bodyAr: merged.descriptionAr ?? null,
+      ...catalogFields(type),
       actionUrl: actionUrlForType(type),
       sourceKey: merged.sourceKey || update.id || null,
     }).catch(() => null);
@@ -97,8 +100,7 @@ export async function notifyMaintenanceCompleted(input: {
     vehicleId: input.vehicleId,
     type: "maintenance_completed",
     severity: "success",
-    titleAr: "تم تسجيل الصيانة",
-    bodyAr: "تم إغلاق التذكيرات السابقة لهذه الخدمة. الدورة الجديدة تُحسب من السجل.",
+    ...catalogFields("maintenance_completed"),
     actionUrl: actionUrlForType("maintenance_completed"),
     sourceKey: `${input.serviceType}:completed:${input.nextDueKm ?? "na"}`,
   }).catch(() => null);
@@ -116,8 +118,7 @@ export async function notifyVerifiedSubscription(input: {
     userId: input.userId,
     type: input.type,
     severity: input.type === "subscription_payment_failed" ? "warning" : "success",
-    titleAr: input.type === "subscription_activated" ? "تم تفعيل الاشتراك" : "تعذر إتمام الدفع",
-    bodyAr: "راجع تفاصيل الباقة داخل التطبيق.",
+    ...catalogFields(input.type),
     actionUrl: actionUrlForType(input.type),
     sourceKey: `${input.type}:${input.payment.id ?? "na"}`,
   });
@@ -132,8 +133,7 @@ export async function notifyObdBinding(input: {
     userId: input.userId,
     type: input.type,
     severity: input.type === "obd_pair_error" ? "warning" : "info",
-    titleAr: input.type === "obd_pair_success" ? "تم ربط جهاز مفك" : "تعذر ربط جهاز مفك",
-    bodyAr: "افتح صفحة الجهاز للمتابعة.",
+    ...catalogFields(input.type),
     actionUrl: actionUrlForType(input.type),
     sourceKey: `${input.type}:${input.serial ?? "na"}`,
   }).catch(() => null);

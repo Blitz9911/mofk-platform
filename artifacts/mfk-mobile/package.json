@@ -25,6 +25,7 @@
     "test:obd": "node scripts/test-obd-parsers.cjs",
     "test:binding": "node scripts/test-vehicle-binding.cjs",
     "test:notifications": "node scripts/test-notification-flow.cjs",
+    "test:invoice-ocr": "node scripts/test-invoice-ocr.cjs",
     "typecheck": "node scripts/generate-router-types.cjs && tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {

@@ -402,10 +402,10 @@ export async function sendSelfTestPush(userId: string) {
   }
   const result = await enqueueNotification({
     userId,
-    type: "push_probe",
+    type: "uat_self_test",
     severity: "info",
-    titleAr: "إشعار تجريبي",
-    bodyAr: "هذا اختبار UAT للمستخدم الحالي فقط. لا يحتوي بيانات مركبة.",
+    titleAr: lockScreenCopy("uat_self_test").title,
+    bodyAr: lockScreenCopy("uat_self_test").body,
     actionUrl: "/(tabs)",
     sourceKey: `probe:${Date.now()}`,
     awaitDispatch: true,

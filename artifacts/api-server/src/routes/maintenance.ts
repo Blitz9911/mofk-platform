@@ -9,6 +9,7 @@ import {
   GetUpcomingMaintenanceResponse,
 } from "@workspace/api-zod";
 import { logCompletedMaintenance } from "../services/recommendation-store";
+import { notifyMaintenanceCompleted } from "../services/notification-events";
 
 const router: IRouter = Router();
 
@@ -115,6 +116,14 @@ async function handleLog(req: import("express").Request & { userId: string }, re
   if (!result.ok) {
     res.status(result.status).json({ error: result.error });
     return;
+  }
+  if (!result.duplicate) {
+    await notifyMaintenanceCompleted({
+      userId: req.userId,
+      vehicleId: params.data.vehicleId,
+      serviceType: body.data.serviceType,
+      nextDueKm: result.schedule?.nextDueKm ?? null,
+    });
   }
   res.status(201).json(result.schedule ?? { ok: true, id: result.log.id });
 }

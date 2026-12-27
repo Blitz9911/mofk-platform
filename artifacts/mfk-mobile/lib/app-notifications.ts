@@ -1,8 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Linking, NativeModules, Platform, TurboModuleRegistry } from "react-native";
 import { canRegisterPushForSession, shouldPersistPushToken, shouldRetryPendingUnregister } from "@/lib/push-registration.mjs";
-import { extractNotificationNavigation } from "@/lib/notification-payload.mjs";
-import { parseStoredNotificationEnabled } from "@/lib/notification-preference-policy.mjs";
+import { DESTINATION_BY_TYPE, extractNotificationNavigation } from "@/lib/notification-payload.mjs";
+import { lockScreenCopy as catalogLockScreenCopy } from "@/lib/lock-screen-copy.mjs";
+import { localNotificationsEnabledFromStorage } from "@/lib/notification-preference-policy.mjs";
 import { authApi } from "@/lib/supabase";
 
 const ENABLED_KEY = "mfk-notifications-enabled";
@@ -149,7 +150,11 @@ export function osNotificationsAvailable() {
 
 export async function getNotificationsEnabled() {
   const stored = await AsyncStorage.getItem(ENABLED_KEY);
-  return parseStoredNotificationEnabled(stored);
+  return localNotificationsEnabledFromStorage(stored);
+}
+
+export function isUatClientEnv() {
+  return process.env.EXPO_PUBLIC_MFK_ENV === "uat";
 }
 
 export async function setNotificationsEnabled(enabled: boolean) {
@@ -237,13 +242,7 @@ export async function requestNotificationPermission(): Promise<PermissionStatus>
 }
 
 function lockScreenCopy(type?: string) {
-  if (type === "dtc_new") {
-    return { title: "تنبيه من مفك", body: "يوجد تنبيه فني في حسابك." };
-  }
-  if (type === "maintenance_upcoming" || type === "maintenance_overdue" || type === "maintenance") {
-    return { title: "موعد صيانة سيارتك اقترب", body: "مفك يذكّرك بموعد تغيير زيت المحرك." };
-  }
-  return { title: "تنبيه من مفك", body: "لديك تحديث متعلق بمركبتك." };
+  return catalogLockScreenCopy(type);
 }
 
 function easProjectId() {
@@ -378,13 +377,13 @@ export async function presentLocalNotification(item: {
 
   ensureHandler(native);
   await ensureAndroidChannel(native);
-  const copy = lockScreenCopy(item.type);
+  const copy = item.type ? lockScreenCopy(item.type) : { title: item.title, body: item.body || "" };
 
   await native.scheduleNotificationAsync({
     identifier: item.id,
     content: {
-      title: copy.title,
-      body: copy.body,
+      title: copy.title || item.title,
+      body: copy.body || item.body || "",
       sound: true,
       data: {
         actionUrl: item.actionUrl ?? "/(tabs)",
@@ -431,13 +430,20 @@ export async function syncOsNotifications(items: AppNotificationItem[]) {
   await setAppBadgeCount(items.filter((item) => !item.isRead).length);
 }
 
-export async function presentActivationNotice() {
+export async function presentTypedLockScreen(type: string) {
+  const copy = lockScreenCopy(type);
+  const destinations = DESTINATION_BY_TYPE as Record<string, string>;
   return presentLocalNotification({
-    id: `mofk-enabled-${Date.now()}`,
-    title: "تم تفعيل تنبيهات مفك",
-    body: "بننبّهك على الصيانة القريبة والتنبيهات داخل الحساب.",
-    actionUrl: "/(tabs)",
+    id: `mofk-${type}-${Date.now()}`,
+    type,
+    title: copy.title,
+    body: copy.body,
+    actionUrl: destinations[type] || "/(tabs)",
   });
+}
+
+export async function presentActivationNotice() {
+  return presentTypedLockScreen("push_probe");
 }
 
 export function subscribeNotificationTaps(
@@ -647,8 +653,8 @@ export async function enableAppNotifications() {
     /* local pref still applies if the server is unreachable */
   }
   if (permission.granted) {
-    const registration = await registerExpoPushToken();
-    if (registration.ok) await presentActivationNotice();
+    await presentActivationNotice();
+    await registerExpoPushToken();
   }
   return permission;
 }

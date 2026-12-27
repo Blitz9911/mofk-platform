@@ -27,7 +27,6 @@ import { useThemeMode } from "@/context/ThemeContext";
 import { useColors } from "@/hooks/useColors";
 import { ArabicText } from "@/components/ArabicText";
 import { useToast } from "@/components/Toast";
-import { rowDir } from "@/lib/layout";
 import {
   disableAppNotifications,
   enableAppNotifications,
@@ -37,6 +36,7 @@ import {
   osNotificationsAvailable,
 } from "@/lib/app-notifications";
 import { describeNotificationUiState } from "@/lib/notification-preference-policy.mjs";
+import { rowDir } from "@/lib/layout";
 import { isDeviceBindingEnabled } from "@/src/obd/binding/feature-flags";
 
 const PLAN_LABELS: Record<string, string> = {
@@ -599,9 +599,9 @@ export default function ProfileScreen() {
                 ]}
               >
                 <Ionicons name="checkmark-circle" size={14} color={colors.success} />
-                <Text style={[styles.featureText, { color: colors.foreground, textAlign: "right" }]}>
+                <ArabicText style={[styles.featureText, { color: colors.foreground }]}>
                   {feature}
-                </Text>
+                </ArabicText>
               </View>
             ))}
           </View>
@@ -783,9 +783,9 @@ export default function ProfileScreen() {
         onClose={() => setDeviceVisible(false)}
       >
         <View style={styles.sheetContent}>
-          <Text style={[styles.sheetParagraph, { color: colors.mutedForeground }]}>
+          <ArabicText style={[styles.sheetParagraph, { color: colors.mutedForeground }]}>
             اكتب رقم العنوان المختصر وملاحظات التوصيل، وسيتم تسجيل الطلب في النظام.
-          </Text>
+          </ArabicText>
           <Field label="الاسم" value={name} onChangeText={setName} />
           <Field
             label="رقم الجوال"
@@ -850,9 +850,9 @@ export default function ProfileScreen() {
             onPress={() => Alert.alert("الدعم", "راسلنا على support@mofk.com")}
             style={[styles.outlineAction, { borderColor: colors.border }]}
           >
-            <Text style={[styles.outlineActionText, { color: colors.foreground }]}>
+            <ArabicText style={[styles.outlineActionText, { color: colors.foreground }]}>
               تواصل مع الدعم
-            </Text>
+            </ArabicText>
           </Pressable>
         </View>
       </Sheet>
@@ -889,9 +889,9 @@ export default function ProfileScreen() {
         }}
       >
         <View style={styles.sheetContent}>
-          <Text style={[styles.sheetParagraph, { color: colors.mutedForeground }]}>
+          <ArabicText style={[styles.sheetParagraph, { color: colors.mutedForeground }]}>
             هل تريد تسجيل الخروج من حسابك؟
-          </Text>
+          </ArabicText>
           <Pressable
             onPress={() => void performLogout()}
             disabled={loggingOut}
@@ -922,15 +922,15 @@ export default function ProfileScreen() {
           <View style={[styles.languageCard, { borderColor: colors.primary, backgroundColor: `${colors.primary}12` }]}>
             <Ionicons name="checkmark-circle" size={22} color={colors.primary} />
             <View style={styles.languageText}>
-              <Text style={[styles.languageTitle, { color: colors.foreground }]}>العربية</Text>
-              <Text style={[styles.languageSub, { color: colors.mutedForeground }]}>اللغة الحالية للتطبيق</Text>
+              <ArabicText style={[styles.languageTitle, { color: colors.foreground }]}>العربية</ArabicText>
+              <ArabicText style={[styles.languageSub, { color: colors.mutedForeground }]}>اللغة الحالية للتطبيق</ArabicText>
             </View>
           </View>
           <View style={[styles.languageCard, { borderColor: colors.border, backgroundColor: colors.background }]}>
             <Ionicons name="ellipse-outline" size={22} color={colors.mutedForeground} />
             <View style={styles.languageText}>
-              <Text style={[styles.languageTitle, { color: colors.foreground }]}>English</Text>
-              <Text style={[styles.languageSub, { color: colors.mutedForeground }]}>قريبا</Text>
+              <ArabicText style={[styles.languageTitle, { color: colors.foreground }]}>English</ArabicText>
+              <ArabicText style={[styles.languageSub, { color: colors.mutedForeground }]}>قريبا</ArabicText>
             </View>
           </View>
         </View>
@@ -956,7 +956,7 @@ function InfoLine({ title, body }: { title: string; body: string }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  titleRow: { alignItems: "flex-end", gap: 3, width: "100%" },
+  titleRow: { alignItems: "stretch", gap: 3, width: "100%" },
   screenTitle: { fontSize: 26, fontFamily: "Inter_700Bold", textAlign: "right", writingDirection: "rtl", width: "100%" },
   screenSub: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "right", writingDirection: "rtl", width: "100%" },
   profileCard: {

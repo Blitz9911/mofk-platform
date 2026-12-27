@@ -11,6 +11,7 @@ import { useColors } from "@/hooks/useColors";
 import {
   enableAppNotifications,
   getNotificationPermission,
+  isUatClientEnv,
   markPushPermissionPromptSeen,
   openOsNotificationSettings,
   osNotificationsAvailable,
@@ -42,6 +43,7 @@ export function IosPushPermissionPrompt() {
         if (await shouldOfferPushPermissionPrompt()) setVisible(true);
         return;
       }
+      if (isUatClientEnv()) return;
       if (await shouldOfferPushPermissionPrompt()) setVisible(true);
     };
     const timer = setTimeout(() => {

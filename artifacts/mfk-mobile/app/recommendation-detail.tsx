@@ -92,7 +92,9 @@ export default function RecommendationDetailScreen() {
           <Pressable onPress={() => smoothBack(router)} style={styles.backBtn}>
             <Ionicons name="chevron-forward" size={22} color={colors.foreground} />
           </Pressable>
-          <ArabicText style={[styles.headerTitle, { color: colors.foreground }]}>التوصية</ArabicText>
+          <View style={{ flex: 1 }}>
+            <ArabicText style={[styles.headerTitle, { color: colors.foreground }]}>التوصية</ArabicText>
+          </View>
         </View>
         <View style={styles.empty}>
           <ArabicText style={[styles.emptyTitle, { color: colors.foreground }]}>تعذر تحميل التوصية</ArabicText>
@@ -133,7 +135,7 @@ export default function RecommendationDetailScreen() {
               {rec.explanationAr || rec.metadata?.explanationAr}
             </ArabicText>
           ) : null}
-          <View style={styles.metaRow}>
+          <View style={[styles.metaRow, { flexDirection: rowDir }]}>
             <View style={[styles.chip, { borderColor: colors.border }]}>
               <Text style={[styles.chipText, { color: colors.foreground }]}>{STATUS_LABEL[rec.status] || "نشطة"}</Text>
             </View>
@@ -220,7 +222,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   backBtn: { width: 42, height: 42, alignItems: "center", justifyContent: "center" },
-  headerTitle: { fontSize: 18, fontFamily: "Inter_700Bold", textAlign: "right" },
+  headerTitle: { fontSize: 18, fontFamily: "Inter_700Bold", textAlign: "right", writingDirection: "rtl" },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 8 },
   emptyTitle: { fontSize: 16, fontFamily: "Inter_700Bold", textAlign: "center" },
   emptyDesc: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center" },
@@ -228,9 +230,9 @@ const styles = StyleSheet.create({
   title: { fontSize: 18, fontFamily: "Inter_700Bold", textAlign: "right" },
   body: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "right", lineHeight: 20 },
   section: { fontSize: 15, fontFamily: "Inter_700Bold", textAlign: "right" },
-  metaRow: { flexDirection: "row", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" },
+  metaRow: { gap: 8, justifyContent: "flex-start", flexWrap: "wrap" },
   chip: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  chipText: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
+  chipText: { fontSize: 12, fontFamily: "Inter_600SemiBold", writingDirection: "rtl" },
   link: { fontSize: 13, fontFamily: "Inter_700Bold", textAlign: "right" },
   primaryBtn: { minHeight: 48, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   primaryBtnText: { color: "#fff", fontSize: 15, fontFamily: "Inter_700Bold" },
