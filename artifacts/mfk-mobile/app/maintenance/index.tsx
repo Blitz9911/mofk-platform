@@ -362,6 +362,7 @@ function ManualMaintenanceModal({
         .filter(Boolean)
         .join("\n\n"),
     );
+  };
 
   const close = () => {
     reset();
