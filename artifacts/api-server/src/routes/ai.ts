@@ -96,7 +96,7 @@ function sendAiError(
   if (response.status >= 500) {
     logger.error({ ...logPayload, err: normalized }, "Mofk AI chat failed");
   } else {
-    logger.warn(logPayload, "Mofk AI chat rejected");
+    logger.warn({ ...logPayload, err: normalized }, "Mofk AI chat rejected");
   }
 
   res.status(response.status).json({

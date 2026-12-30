@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const DEFAULT_MODEL = "gpt-5-mini";
+const DEFAULT_MODEL = "gpt-6.1-terra";
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 const severities = ["none", "low", "medium", "high", "critical"] as const;
