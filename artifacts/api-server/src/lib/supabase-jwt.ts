@@ -14,6 +14,10 @@ type JwksResponse = { keys?: SupabaseJwk[] };
 const JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
 let jwksCache: { url: string; expiresAt: number; keys: SupabaseJwk[] } | null = null;
 
+export function resetSupabaseJwksCacheForTests() {
+  jwksCache = null;
+}
+
 function projectRef(): string | null {
   const explicit = process.env.MFK_UAT_SUPABASE_REF || process.env.EXPO_PUBLIC_MFK_UAT_SUPABASE_REF;
   if (explicit) return explicit;
@@ -67,7 +71,10 @@ export async function verifySupabaseJwt(token: string): Promise<SupabaseJwtPaylo
     if (!jwk) return null;
     const publicKey = createPublicKey({ key: jwk as PublicJwk, format: "jwk" });
     const algorithm = decoded.header.alg === "RS256" ? "RSA-SHA256" : "sha256";
-    return verifySignature(algorithm, Buffer.from(decoded.signingInput), publicKey, decoded.signature) ? decoded.payload : null;
+    const verified = decoded.header.alg === "ES256"
+      ? verifySignature(algorithm, Buffer.from(decoded.signingInput), { key: publicKey, dsaEncoding: "ieee-p1363" }, decoded.signature)
+      : verifySignature(algorithm, Buffer.from(decoded.signingInput), publicKey, decoded.signature);
+    return verified ? decoded.payload : null;
   } catch {
     return null;
   }

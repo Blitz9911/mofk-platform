@@ -28,7 +28,11 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
 
   try {
     const result = await generateMofkAiAnswer(body.data.message);
-    res.json({ success: true, data: result });
+    res.json({
+      success: true,
+      reply: formatAssistantReply(result),
+      data: result,
+    });
   } catch (error) {
     sendAiError(res, error, body.data.message.length, (req as { id?: string }).id);
   }
@@ -59,6 +63,18 @@ router.get(
     res.json(evaluated ?? []);
   },
 );
+
+function formatAssistantReply(result: { answer: string; possibleCauses: string[]; recommendations: string[]; disclaimer: string }) {
+  const sections = [result.answer.trim()];
+  if (result.possibleCauses.length) {
+    sections.push(`الأسباب المحتملة:\n${result.possibleCauses.map((item) => `• ${item}`).join("\n")}`);
+  }
+  if (result.recommendations.length) {
+    sections.push(`التوصية:\n${result.recommendations.map((item) => `• ${item}`).join("\n")}`);
+  }
+  if (result.disclaimer.trim()) sections.push(result.disclaimer.trim());
+  return sections.join("\n\n");
+}
 
 function sendAiError(
   res: Response,

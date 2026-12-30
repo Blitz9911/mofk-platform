@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import test from "node:test";
-import { verifySupabaseJwt } from "../src/lib/supabase-jwt.ts";
+import { resetSupabaseJwksCacheForTests, verifySupabaseJwt } from "../src/lib/supabase-jwt.ts";
 
 const ref = "nbuqxtasvqdnallukbyx";
 const issuer = `https://${ref}.supabase.co/auth/v1`;
@@ -48,4 +48,31 @@ test("rejects an expired JWT", { concurrency: false }, async () => {
 
 test("rejects a token issued for Production", { concurrency: false }, async () => {
   assert.equal(await verifySupabaseJwt(makeToken({ iss: "https://tnkcmoqzcvtsaqwsghet.supabase.co/auth/v1" })), null);
+});
+
+test("accepts a correctly signed UAT ES256 Supabase JWT", { concurrency: false }, async () => {
+  const { privateKey: ecPrivate, publicKey: ecPublic } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const ecJwk = ecPublic.export({ format: "jwk" }) as Record<string, string>;
+  const previousFetch = globalThis.fetch;
+  resetSupabaseJwksCacheForTests();
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    keys: [{ ...ecJwk, kid: "uat-es256-key", kty: "EC", alg: "ES256", use: "sig" }],
+  }), { status: 200 });
+
+  try {
+    const header = { alg: "ES256", kid: "uat-es256-key", typ: "JWT" };
+    const payload = {
+      sub: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      iss: issuer,
+      aud: "authenticated",
+      exp: Math.floor(Date.now() / 1000) + 300,
+    };
+    const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const signingInput = `${encoded(header)}.${encoded(payload)}`;
+    const signature = sign("sha256", Buffer.from(signingInput), { key: ecPrivate, dsaEncoding: "ieee-p1363" }).toString("base64url");
+    const verified = await verifySupabaseJwt(`${signingInput}.${signature}`);
+    assert.equal(verified?.sub, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });
