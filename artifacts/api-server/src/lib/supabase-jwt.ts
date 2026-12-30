@@ -41,19 +41,26 @@ function decode(token: string) {
 
 async function fetchJwks(url: string): Promise<SupabaseJwk[]> {
   if (jwksCache && jwksCache.url === url && jwksCache.expiresAt > Date.now()) return jwksCache.keys;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
-  try {
-    const response = await fetch(url, { signal: controller.signal, headers: { accept: "application/json" } });
-    if (!response.ok) throw new Error(`JWKS request failed: ${response.status}`);
-    const body = (await response.json()) as JwksResponse;
-    const keys = Array.isArray(body.keys) ? body.keys : [];
-    if (!keys.length) throw new Error("Supabase JWKS response contained no keys");
-    jwksCache = { url, expiresAt: Date.now() + JWKS_CACHE_TTL_MS, keys };
-    return keys;
-  } finally {
-    clearTimeout(timeout);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(url, { signal: controller.signal, headers: { accept: "application/json" } });
+      if (!response.ok) throw new Error(`JWKS request failed: ${response.status}`);
+      const body = (await response.json()) as JwksResponse;
+      const keys = Array.isArray(body.keys) ? body.keys : [];
+      if (!keys.length) throw new Error("Supabase JWKS response contained no keys");
+      jwksCache = { url, expiresAt: Date.now() + JWKS_CACHE_TTL_MS, keys };
+      return keys;
+    } catch (error) {
+      lastError = error;
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+  throw lastError instanceof Error ? lastError : new Error("JWKS request failed");
 }
 
 export async function verifySupabaseJwt(token: string): Promise<SupabaseJwtPayload | null> {
@@ -64,7 +71,7 @@ export async function verifySupabaseJwt(token: string): Promise<SupabaseJwtPaylo
   const audience = decoded.payload.aud;
   const audienceOk = Array.isArray(audience) ? audience.includes("authenticated") : audience === "authenticated";
   const now = Math.floor(Date.now() / 1000);
-  if (decoded.payload.iss !== issuer || !audienceOk || decoded.payload.exp! <= now || (decoded.payload.nbf != null && decoded.payload.nbf > now + 30)) return null;
+  if (decoded.payload.iss !== issuer || !audienceOk || decoded.payload.exp! <= now || (decoded.payload.nbf != null && decoded.payload.nbf > now + 120)) return null;
   if (!decoded.header.kid || !["RS256", "ES256"].includes(decoded.header.alg!)) return null;
   try {
     const jwk = (await fetchJwks(`${issuer}/.well-known/jwks.json`)).find((key) => key.kid === decoded.header.kid && (key.use == null || key.use === "sig"));

@@ -108,7 +108,11 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
       next();
       return;
     }
-    const supabasePayload = await verifySupabaseJwt(token);
+    let supabasePayload = await verifySupabaseJwt(token);
+    if (!supabasePayload?.sub) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      supabasePayload = await verifySupabaseJwt(token);
+    }
     if (supabasePayload?.sub) {
       req.userId = supabasePayload.sub;
       req.userRole = "user";

@@ -76,3 +76,23 @@ test("accepts a correctly signed UAT ES256 Supabase JWT", { concurrency: false }
     globalThis.fetch = previousFetch;
   }
 });
+
+test("retries JWKS lookup after a transient failure", { concurrency: false }, async () => {
+  const previousFetch = globalThis.fetch;
+  resetSupabaseJwksCacheForTests();
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error("jwks unavailable");
+    return new Response(JSON.stringify({ keys: [{ ...jwk, kid: "uat-test-key", kty: "RSA", alg: "RS256", use: "sig" }] }), { status: 200 });
+  };
+
+  try {
+    const payload = await verifySupabaseJwt(makeToken());
+    assert.equal(payload?.sub, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = previousFetch;
+    resetSupabaseJwksCacheForTests();
+  }
+});
