@@ -1,0 +1,127 @@
+import {
+  MAINTENANCE_RULES,
+  computeNextDue,
+  computeScheduleStatus,
+  serviceLabelAr,
+} from "./maintenance-recommendations.mjs";
+
+const STATUS_AR = {
+  overdue: "متأخرة",
+  upcoming: "قريبة",
+  scheduled: "مجدولة",
+};
+
+function unknownHistoryBaseline(odometerKm, intervalKm) {
+  const km = Number(odometerKm);
+  if (!intervalKm || !Number.isFinite(km) || km < 0) return null;
+  const interval = Number(intervalKm);
+  return km < interval ? 0 : Math.floor(km / interval) * interval - interval;
+}
+
+function latestLogsByService(logs) {
+  const latest = new Map();
+  const ordered = [...logs].sort((a, b) => {
+    const aTime = new Date(a.doneAt || a.done_at || a.lastDoneAt || 0).getTime();
+    const bTime = new Date(b.doneAt || b.done_at || b.lastDoneAt || 0).getTime();
+    return bTime - aTime;
+  });
+  for (const log of ordered) {
+    const type = log.serviceType || log.service_type;
+    if (type && type !== "other" && !latest.has(type)) latest.set(type, log);
+  }
+  return latest;
+}
+
+export function predictAssistantMaintenance(vehicle, logs = [], now = new Date()) {
+  const odometerKm = Number(vehicle.odometerKm ?? vehicle.odometer_km);
+  if (!Number.isFinite(odometerKm) || odometerKm < 0) return [];
+  const latest = latestLogsByService(logs);
+  const items = [];
+
+  for (const [serviceType, rule] of Object.entries(MAINTENANCE_RULES)) {
+    const log = latest.get(serviceType);
+    const lastDoneKm = log
+      ? (log.doneAtKm ?? log.done_at_km ?? log.lastDoneKm ?? null)
+      : unknownHistoryBaseline(odometerKm, rule.intervalKm);
+    const lastDoneAt = log ? (log.doneAt || log.done_at || log.lastDoneAt || null) : null;
+    const due = computeNextDue({
+      lastDoneKm,
+      lastDoneAt,
+      intervalKm: rule.intervalKm,
+      intervalDays: log ? rule.intervalDays : null,
+    });
+    const status = computeScheduleStatus({
+      nextDueKm: due.nextDueKm,
+      nextDueAt: due.nextDueAt,
+      odometerKm,
+      soonKm: rule.soonKm,
+      soonDays: rule.soonDays,
+      now,
+    });
+    items.push({
+      serviceType,
+      serviceTypeAr: serviceLabelAr(serviceType),
+      scheduleStatus: status.status,
+      nextDueKm: due.nextDueKm,
+      remainingKm: status.remainingKm,
+      lastDoneKm,
+      assumedBaseline: !log,
+    });
+  }
+
+  const rank = { overdue: 1, upcoming: 2, scheduled: 3 };
+  return items.sort((a, b) => (rank[a.scheduleStatus] || 9) - (rank[b.scheduleStatus] || 9));
+}
+
+function vehicleTitle(vehicle) {
+  const name = [vehicle.make, vehicle.model].filter(Boolean).join(" ");
+  const year = vehicle.year ? ` ${vehicle.year}` : "";
+  const nickname = vehicle.nickname ? ` (${vehicle.nickname})` : "";
+  return `${name}${year}${nickname}`.trim() || "مركبة";
+}
+
+function maintenanceLine(item) {
+  const status = STATUS_AR[item.scheduleStatus] || item.scheduleStatus;
+  const due = item.nextDueKm != null ? `الاستحقاق عند ${item.nextDueKm} كم` : "موعد الكيلومتر غير محسوب";
+  const remaining = item.remainingKm == null
+    ? ""
+    : item.remainingKm < 0
+      ? `، متأخرة ${Math.abs(item.remainingKm)} كم`
+      : `، متبقي ${item.remainingKm} كم`;
+  const basis = item.assumedBaseline ? "، لا يوجد سجل مكتمل لهذا البند" : "";
+  return `- ${item.serviceTypeAr}: ${status}، ${due}${remaining}${basis}`;
+}
+
+export function formatAssistantVehicleContext(snapshot) {
+  const vehicles = Array.isArray(snapshot?.vehicles) ? snapshot.vehicles : [];
+  if (!vehicles.length) {
+    return "لا توجد مركبات مسجلة في حساب هذا المستخدم.";
+  }
+
+  const blocks = vehicles.map((vehicle) => {
+    const faults = Array.isArray(vehicle.faults) ? vehicle.faults : [];
+    const maintenance = Array.isArray(vehicle.maintenance) ? vehicle.maintenance : [];
+    const faultLines = faults.length
+      ? faults.map((fault) => {
+          const code = fault.code || "بدون رمز";
+          const description = fault.descriptionAr || fault.description_ar || "بدون وصف مسجل";
+          const severity = fault.severity ? `، الخطورة ${fault.severity}` : "";
+          return `- ${code}: ${description}${severity}`;
+        })
+      : ["- لا توجد أكواد أعطال نشطة مسجلة."];
+    const maintenanceLines = maintenance.length
+      ? maintenance.map(maintenanceLine)
+      : ["- لا توجد بنود صيانة محسوبة لهذه المركبة."];
+    const odometer = vehicle.odometerKm ?? vehicle.odometer_km;
+    return [
+      `المركبة: ${vehicleTitle(vehicle)}`,
+      `العداد: ${odometer ?? "غير مسجل"} كم`,
+      "الأعطال النشطة:",
+      ...faultLines,
+      "الصيانة حسب بيانات المركبة:",
+      ...maintenanceLines,
+    ].join("\n");
+  });
+
+  return blocks.join("\n\n");
+}

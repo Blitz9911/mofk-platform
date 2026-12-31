@@ -41,6 +41,8 @@ declare module "*.mjs" {
   export function sourceKeyForMaintenance(serviceType: string): string;
   export function applyMaintenanceToRecommendations(recommendations: any[], log: any): any[];
   export function buildMaintenanceRecommendation(input?: Record<string, unknown>): any;
+  export function predictAssistantMaintenance(vehicle: Record<string, unknown>, logs?: Array<Record<string, unknown>>, now?: Date): any[];
+  export function formatAssistantVehicleContext(snapshot: { vehicles?: Array<Record<string, unknown>> }): string;
   export function buildDtcRecommendation(input?: Record<string, unknown>): any;
   export function buildTelemetryRecommendations(vehicleId: string, latest: any): any[];
   export function mergeEvaluatedRecommendations(

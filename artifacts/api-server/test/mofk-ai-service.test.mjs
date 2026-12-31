@@ -69,6 +69,30 @@ test("returns validated structured AI result from a mocked OpenAI response", asy
   assert.equal(calls[0].store, false);
   assert.equal(calls[0].text.format.strict, true);
   assert.equal(calls[0].text.format.type, "json_schema");
+  assert.equal(calls[0].input[1].content, "وش سبب لمبة المكينة؟");
+});
+
+test("includes the user's vehicle data in the model request", async () => {
+  const calls = [];
+  const client = {
+    responses: {
+      async create(body) {
+        calls.push(body);
+        return { output_text: JSON.stringify(validResult) };
+      },
+    },
+  };
+
+  await service.generateMofkAiAnswer("وش الصيانات القادمة؟", {
+    client,
+    model: "test-model",
+    timeoutMs: 1000,
+    vehicleContext: "المركبة: هوندا سيفيك 2021\nالعداد: 44989 كم",
+  });
+
+  assert.match(calls[0].input[1].content, /هوندا سيفيك 2021/);
+  assert.match(calls[0].input[1].content, /وش الصيانات القادمة؟/);
+  assert.match(calls[0].input[0].content, /بيانات مركبات المستخدم/);
 });
 
 test("rejects invalid provider JSON with invalid_response", async () => {

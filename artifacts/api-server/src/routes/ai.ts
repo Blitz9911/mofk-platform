@@ -5,6 +5,7 @@ import { GetAiRecommendationsParams } from "@workspace/api-zod";
 import { z } from "zod";
 import { logger } from "../lib/logger";
 import { MofkAiError, generateMofkAiAnswer } from "../services/mofk-ai";
+import { loadAssistantVehicleContext } from "../services/assistant-vehicle-context";
 import { persistEvaluation } from "./recommendations";
 
 const router: IRouter = Router();
@@ -27,7 +28,8 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
   }
 
   try {
-    const result = await generateMofkAiAnswer(body.data.message);
+    const vehicleContext = await loadAssistantVehicleContext(req.userId);
+    const result = await generateMofkAiAnswer(body.data.message, { vehicleContext });
     res.json({
       success: true,
       reply: formatAssistantReply(result),
