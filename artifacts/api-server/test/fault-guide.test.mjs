@@ -96,6 +96,21 @@ test("answers an electrical charging symptom with voltage checks", () => {
   assert.equal(reply.canContinueDriving, false);
 });
 
+test("does not treat a missing voltage reading as a weak charge", () => {
+  const reply = localFaultAnswer("الأنوار تضعف والسيارة تطفي وهي ماشية", {
+    vehicles: [{
+      make: "هوندا",
+      model: "سيفيك",
+      year: 2021,
+      faults: [],
+      telemetry: { rpm: 1726, batteryV: null, engineLoad: 50, speedKmh: 40 },
+    }],
+  });
+  assert.ok(reply);
+  assert.match(reply.answer, /الدوران 1726/);
+  assert.doesNotMatch(reply.answer, /الجهد أثناء الدوران منخفض/);
+});
+
 test("answers a general electrical fault with the inspection order", () => {
   const reply = localFaultAnswer("عندي عطل كهرباء في السيارة", {
     vehicles: [{ make: "هوندا", model: "سيفيك", year: 2021, faults: [] }],

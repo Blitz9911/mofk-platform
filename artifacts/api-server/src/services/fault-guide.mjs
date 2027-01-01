@@ -479,16 +479,22 @@ function faultKind(code, official) {
   return SYSTEM[String(code || "")[0]] || "السيارة";
 }
 
+function finiteReading(value) {
+  if (value == null || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
 function readingNote(code, telemetry) {
   if (!telemetry) return "";
-  const voltage = Number(telemetry.batteryV);
-  const coolant = Number(telemetry.coolantTemp);
-  const rpm = Number(telemetry.rpm);
-  if (/^P056|^U0/i.test(code) && Number.isFinite(voltage)) {
+  const voltage = finiteReading(telemetry.batteryV);
+  const coolant = finiteReading(telemetry.coolantTemp);
+  const rpm = finiteReading(telemetry.rpm) ?? 0;
+  if (/^P056|^U0/i.test(code) && voltage != null) {
     const state = rpm > 400 ? "والمحرك شغال" : "والمحرك واقف";
     return ` آخر جهد محفوظ ${voltage} فولت ${state}.`;
   }
-  if (/^P011|^P012|^P0217/i.test(code) && Number.isFinite(coolant)) {
+  if (/^P011|^P012|^P0217/i.test(code) && coolant != null) {
     return ` آخر حرارة تبريد محفوظة ${coolant}°.`;
   }
   return "";
@@ -581,14 +587,14 @@ function telemetrySummary(vehicle) {
   if (telemetry.engineLoad != null) parts.push(`الحمل ${telemetry.engineLoad}%`);
   if (telemetry.speedKmh != null) parts.push(`السرعة ${telemetry.speedKmh} كم/س`);
   if (!parts.length) return "القراءة المحفوظة من القطعة ناقصة.";
-  const voltage = Number(telemetry.batteryV);
-  const rpm = Number(telemetry.rpm);
+  const voltage = finiteReading(telemetry.batteryV);
+  const rpm = finiteReading(telemetry.rpm) ?? 0;
   let note = "";
-  if (Number.isFinite(voltage) && rpm > 400 && voltage < 13.4) note = " الجهد أثناء الدوران منخفض، افحص الشحن.";
-  else if (Number.isFinite(voltage) && !(rpm > 400) && voltage < 12.2) note = " الجهد والمحرك واقف منخفض، افحص البطارية.";
-  else if (Number.isFinite(voltage) && voltage > 15) note = " الجهد مرتفع، افحص منظم الدينمو.";
-  const coolant = Number(telemetry.coolantTemp);
-  if (Number.isFinite(coolant) && coolant >= 110) note += " حرارة التبريد عالية.";
+  if (voltage != null && rpm > 400 && voltage < 13.4) note = " الجهد أثناء الدوران منخفض، افحص الشحن.";
+  else if (voltage != null && !(rpm > 400) && voltage < 12.2) note = " الجهد والمحرك واقف منخفض، افحص البطارية.";
+  else if (voltage != null && voltage > 15) note = " الجهد مرتفع، افحص منظم الدينمو.";
+  const coolant = finiteReading(telemetry.coolantTemp);
+  if (coolant != null && coolant >= 110) note += " حرارة التبريد عالية.";
   return `آخر قراءة من القطعة: ${parts.join("، ")}.${note}`;
 }
 
