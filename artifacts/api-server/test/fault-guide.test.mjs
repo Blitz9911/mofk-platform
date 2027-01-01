@@ -63,3 +63,44 @@ test("answers a misfire phrased as تقطع", () => {
   assert.ok(reply);
   assert.match(reply.answer, /بواجي/);
 });
+
+test("explains a camshaft code as a timing sensor, not a misfire", () => {
+  const guide = explainFaultCode("P0340");
+  assert.match(guide.title, /الكامات/);
+  assert.match(guide.summary, /كهربائي|دائرة|فيش/);
+  assert.equal(guide.official, "Camshaft Position Sensor Circuit Malfunction");
+});
+
+test("explains cylinder 1 misfire with the cylinder checks", () => {
+  const reply = localFaultAnswer("وش معنى P0301؟", {
+    vehicles: [{ make: "هوندا", model: "سيفيك", year: 2021, faults: [] }],
+  });
+  assert.ok(reply);
+  assert.match(reply.answer, /الأسطوانة 1/);
+  assert.match(reply.answer, /بوجي/);
+});
+
+test("answers an electrical charging symptom with voltage checks", () => {
+  const reply = localFaultAnswer("الأنوار تضعف والسيارة تطفي وهي ماشية", {
+    vehicles: [{
+      make: "هوندا",
+      model: "سيفيك",
+      year: 2021,
+      faults: [],
+      telemetry: { rpm: 820, batteryV: 12.6, coolantTemp: 90 },
+    }],
+  });
+  assert.ok(reply);
+  assert.match(reply.answer, /الدينمو/);
+  assert.match(reply.answer, /12.6/);
+  assert.equal(reply.canContinueDriving, false);
+});
+
+test("answers a general electrical fault with the inspection order", () => {
+  const reply = localFaultAnswer("عندي عطل كهرباء في السيارة", {
+    vehicles: [{ make: "هوندا", model: "سيفيك", year: 2021, faults: [] }],
+  });
+  assert.ok(reply);
+  assert.match(reply.answer, /الفيوز/);
+  assert.match(reply.answer, /الكمبيوتر/);
+});

@@ -104,8 +104,22 @@ export function formatAssistantVehicleContext(snapshot) {
     const faults = Array.isArray(vehicle.faults) ? vehicle.faults : [];
     const maintenance = Array.isArray(vehicle.maintenance) ? vehicle.maintenance : [];
     const faultLines = faults.length
-      ? faults.map((fault) => formatFaultGuideLine(fault))
+      ? faults.map((fault) => {
+          const status = fault.status === "pending" ? "معلّق" : "نشط";
+          return `${formatFaultGuideLine({ ...fault, telemetry: vehicle.telemetry })} الحالة: ${status}.`;
+        })
       : ["- لا توجد أكواد أعطال نشطة مسجلة من القطعة."];
+    const telemetry = vehicle.telemetry;
+    const telemetryLines = telemetry
+      ? [[
+          telemetry.rpm != null ? `الدوران ${telemetry.rpm}` : null,
+          telemetry.coolantTemp != null ? `حرارة التبريد ${telemetry.coolantTemp}` : null,
+          telemetry.batteryV != null ? `الجهد ${telemetry.batteryV} فولت` : null,
+          telemetry.engineLoad != null ? `حمل المحرك ${telemetry.engineLoad}%` : null,
+          telemetry.speedKmh != null ? `السرعة ${telemetry.speedKmh}` : null,
+          telemetry.fuelLevelPct != null ? `الوقود ${telemetry.fuelLevelPct}%` : null,
+        ].filter(Boolean).join("، ") || "القراءة المحفوظة ناقصة."]
+      : ["- لا توجد قراءة محفوظة من القطعة."];
     const dueMaintenance = maintenance.filter((item) => item.scheduleStatus === "overdue" || item.scheduleStatus === "upcoming");
     const loggedScheduled = maintenance.filter((item) => item.scheduleStatus === "scheduled" && !item.assumedBaseline);
     const laterCount = maintenance.filter((item) => item.scheduleStatus === "scheduled" && item.assumedBaseline).length;
@@ -141,6 +155,8 @@ export function formatAssistantVehicleContext(snapshot) {
       ...fuelLines,
       "مراجعة قراءات العداد:",
       ...conflictLines,
+      "آخر قراءة من القطعة:",
+      ...telemetryLines.map((line) => (line.startsWith("-") ? line : `- ${line}`)),
       "الأعطال النشطة:",
       ...faultLines,
       "الصيانة حسب بيانات المركبة:",

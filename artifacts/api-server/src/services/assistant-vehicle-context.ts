@@ -4,6 +4,7 @@ import {
   dtcCodesTable,
   fuelLogsTable,
   maintenanceLogsTable,
+  telemetryTable,
   vehiclesTable,
 } from "@workspace/db";
 import {
@@ -31,7 +32,7 @@ export async function loadAssistantVehicleSnapshot(userId: string) {
   }
 
   const vehicleIds = vehicles.map((vehicle) => vehicle.id);
-  const [faultRows, logRows, fuelRows] = await Promise.all([
+  const [faultRows, logRows, fuelRows, telemetryRows] = await Promise.all([
     db
       .select({
         vehicleId: dtcCodesTable.vehicleId,
@@ -42,6 +43,7 @@ export async function loadAssistantVehicleSnapshot(userId: string) {
         descriptionEn: dtcCodesTable.descriptionEn,
         possibleCauses: dtcCodesTable.possibleCauses,
         actionReasonAr: dtcCodesTable.actionReasonAr,
+        detectedAt: dtcCodesTable.detectedAt,
       })
       .from(dtcCodesTable)
       .where(inArray(dtcCodesTable.vehicleId, vehicleIds))
@@ -75,6 +77,26 @@ export async function loadAssistantVehicleSnapshot(userId: string) {
         ),
       )
       .orderBy(desc(fuelLogsTable.filledAt)),
+    Promise.all(vehicleIds.map(async (vehicleId) => {
+      const [row] = await db
+        .select({
+          vehicleId: telemetryTable.vehicleId,
+          time: telemetryTable.time,
+          rpm: telemetryTable.rpm,
+          speedKmh: telemetryTable.speedKmh,
+          coolantTemp: telemetryTable.coolantTemp,
+          intakeTemp: telemetryTable.intakeTemp,
+          batteryV: telemetryTable.batteryV,
+          fuelLevelPct: telemetryTable.fuelLevelPct,
+          engineLoad: telemetryTable.engineLoad,
+          throttlePos: telemetryTable.throttlePos,
+        })
+        .from(telemetryTable)
+        .where(eq(telemetryTable.vehicleId, vehicleId))
+        .orderBy(desc(telemetryTable.time))
+        .limit(1);
+      return row ?? null;
+    })),
   ]);
 
   return {
@@ -84,11 +106,13 @@ export async function loadAssistantVehicleSnapshot(userId: string) {
         .slice(0, 12)
         .map((fault) => ({
           code: fault.code,
+          status: fault.status,
           severity: fault.severity,
           descriptionAr: fault.descriptionAr,
           descriptionEn: fault.descriptionEn,
           possibleCauses: fault.possibleCauses,
           actionReasonAr: fault.actionReasonAr,
+          detectedAt: fault.detectedAt,
         }));
       const logs = logRows.filter((log) => log.vehicleId === vehicle.id);
       const fuel = fuelRows
@@ -98,10 +122,24 @@ export async function loadAssistantVehicleSnapshot(userId: string) {
           odometerKm: row.odometerKm,
           filledAt: row.filledAt,
         }));
+      const telemetry = telemetryRows.find((row) => row?.vehicleId === vehicle.id) ?? null;
       return {
         ...vehicle,
         faults,
         fuel,
+        telemetry: telemetry
+          ? {
+              time: telemetry.time,
+              rpm: telemetry.rpm,
+              speedKmh: telemetry.speedKmh,
+              coolantTemp: telemetry.coolantTemp,
+              intakeTemp: telemetry.intakeTemp,
+              batteryV: telemetry.batteryV == null ? null : Number(telemetry.batteryV),
+              fuelLevelPct: telemetry.fuelLevelPct,
+              engineLoad: telemetry.engineLoad,
+              throttlePos: telemetry.throttlePos,
+            }
+          : null,
         maintenanceLogs: logs.map((log) => ({
           serviceType: log.serviceType,
           doneAtKm: log.doneAtKm,

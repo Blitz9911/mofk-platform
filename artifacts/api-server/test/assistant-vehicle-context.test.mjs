@@ -45,6 +45,7 @@ test("formats recorded faults and upcoming maintenance for the assistant", () =>
   assert.match(text, /هوندا سيفيك 2021/);
   assert.match(text, /44989/);
   assert.match(text, /لا توجد أكواد أعطال نشطة مسجلة/);
+  assert.match(text, /لا توجد قراءة محفوظة من القطعة/);
   assert.match(text, /فحص الفرامل: متأخرة/);
   assert.match(text, /تغيير الزيت: مجدولة/);
   assert.match(text, /بنود مجدولة بعيدة/);
@@ -69,6 +70,19 @@ test("calls a jump from 10000 to 50000 a wrong odometer reading", () => {
   assert.match(reply.answer, /غلط/);
   assert.match(reply.answer, /10,000/);
   assert.match(reply.answer, /50,000/);
+});
+
+test("includes the latest adapter reading in the assistant context", () => {
+  const text = formatAssistantVehicleContext({
+    vehicles: [{
+      ...civic,
+      faults: [],
+      maintenance: [],
+      telemetry: { rpm: 780, coolantTemp: 91, batteryV: 14.1, engineLoad: 22 },
+    }],
+  });
+  assert.match(text, /الجهد 14.1 فولت/);
+  assert.match(text, /حرارة التبريد 91/);
 });
 
 test("says when the account has no vehicles", () => {

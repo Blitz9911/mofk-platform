@@ -148,6 +148,125 @@ const EXACT = {
     actions: ["اقرأ أكواد القير.", "افحص زيت القير."],
     severity: "high",
   },
+  P0301: {
+    title: "تقطيع في الأسطوانة 1",
+    summary: "الأسطوانة 1 ما تحترق بانتظام. ابدأ ببوجي وكويل وبخاخ هذه الأسطوانة قبل تغيير قطع عامة.",
+    drive: "إذا اللمبة تومض أوقف السيارة. إذا ثابتة، مشي قصير بدون ضغط.",
+    actions: ["بدّل بوجي الأسطوانة 1 مع أسطوانة سليمة للمقارنة.", "افحص كويل وبخاخ الأسطوانة 1.", "إذا التقطيع انتقل مع البوجي فالسبب البوجي."],
+    severity: "high",
+  },
+  P0302: {
+    title: "تقطيع في الأسطوانة 2",
+    summary: "الأسطوانة 2 ما تحترق بانتظام. افحص بوجي وكويل وبخاخ هذه الأسطوانة تحديدًا.",
+    drive: "إذا اللمبة تومض أوقف السيارة. إذا ثابتة، مشي قصير بدون ضغط.",
+    actions: ["افحص بوجي وكويل الأسطوانة 2.", "قارن البخاخ إذا التقطيع ثابت على نفس الأسطوانة."],
+    severity: "high",
+  },
+  P0303: {
+    title: "تقطيع في الأسطوانة 3",
+    summary: "الأسطوانة 3 ما تحترق بانتظام. افحص بوجي وكويل وبخاخ هذه الأسطوانة تحديدًا.",
+    drive: "إذا اللمبة تومض أوقف السيارة. إذا ثابتة، مشي قصير بدون ضغط.",
+    actions: ["افحص بوجي وكويل الأسطوانة 3.", "قارن البخاخ إذا التقطيع ثابت على نفس الأسطوانة."],
+    severity: "high",
+  },
+  P0304: {
+    title: "تقطيع في الأسطوانة 4",
+    summary: "الأسطوانة 4 ما تحترق بانتظام. افحص بوجي وكويل وبخاخ هذه الأسطوانة تحديدًا.",
+    drive: "إذا اللمبة تومض أوقف السيارة. إذا ثابتة، مشي قصير بدون ضغط.",
+    actions: ["افحص بوجي وكويل الأسطوانة 4.", "قارن البخاخ إذا التقطيع ثابت على نفس الأسطوانة."],
+    severity: "high",
+  },
+  P0174: {
+    title: "خليط الوقود فقير في الضفة 2",
+    summary: "الهواء أكثر من الوقود في الضفة الثانية. غالبًا تسريب هواء أو حساس هواء أو ضعف وقود.",
+    drive: "تمشِ بحذر وتجنب التسارع العنيف.",
+    actions: ["افحص خراطيم الهواء.", "افحص حساس الهواء وضغط الوقود إذا الكود رجع."],
+    severity: "medium",
+  },
+  P0133: {
+    title: "حساس الأكسجين بطيء الاستجابة",
+    summary: "حساس الأكسجين الأمامي يتأخر في قراءة الخليط. قد يكون الحساس نفسه أو تسريب عادم أو فيش متسخ.",
+    drive: "القيادة ممكنة غالبًا، مع استهلاك أعلى ولمبة مكينة.",
+    actions: ["افحص فيش حساس الأكسجين وأسلاكه.", "افحص تسريب العادم قبل الحساس.", "غيّر الحساس إذا الإشارة باقية بطيئة."],
+    severity: "medium",
+  },
+  P0135: {
+    title: "سخان حساس الأكسجين لا يعمل",
+    summary: "دائرة تسخين حساس الأكسجين مفتوحة أو ضعيفة. هذا عطل كهربائي قبل ما يكون عطل ميكانيكي.",
+    drive: "القيادة ممكنة، لكن قراءة الخليط تتأخر والمحرك يصرف أكثر وهو بارد.",
+    actions: ["افحص فيوز دائرة السخان.", "قس مقاومة السخان على الحساس.", "افحص الفيش قبل تغيير الحساس."],
+    severity: "medium",
+  },
+  P0335: {
+    title: "خلل في حساس عمود المرفق",
+    summary: "الكمبيوتر ما يستقبل إشارة دوران المحرك صح. بدونها المكينة قد لا تدور أو تطفي فجأة.",
+    drive: "إذا السيارة تطفي أو ما تدور، لا تعتمد عليها في الطريق.",
+    actions: ["افحص فيش حساس الكرنك وأسلاكه.", "افحص ترس الإشارة والنظافة حوله.", "لا تغيّر الكمبيوتر قبل التأكد من الإشارة."],
+    severity: "high",
+  },
+  P0340: {
+    title: "خلل في حساس عمود الكامات",
+    summary: "إشارة توقيت الكامات ضعيفة أو مقطوعة. السبب الشائع فيش أو سلك أو الحساس، وأحيانًا سير أو جنزير التوقيت.",
+    drive: "قد تدور السيارة بصعوبة أو تتقطع. افحص قريب.",
+    actions: ["افحص فيش حساس الكامات.", "تأكد إشارة الحساس والزيت حولها.", "افحص توقيت السير أو الجنزير إذا الإشارة سليمة والكود راجع."],
+    severity: "high",
+  },
+  P0217: {
+    title: "حرارة المحرك أعلى من الحد",
+    summary: "الكمبيوتر سجل حرارة زائدة. السبب نقص ماء أو مروحة أو رديتر أو بلف حرارة.",
+    drive: "أوقف السيارة إذا المؤشر مرتفع أو طلع بخار.",
+    actions: ["أوقف المحرك واتركه يبرد.", "افحص مستوى الماء بعد البرودة.", "افحص المروحة والرديتر."],
+    severity: "critical",
+  },
+  P0442: {
+    title: "تسريب صغير في نظام بخار الوقود",
+    summary: "نظام EVAP يسرب بخار بنزين. غالبًا غطاء التانكي أو لي صغير.",
+    drive: "القيادة ممكنة. رائحة البنزين تحتاج فحص.",
+    actions: ["أحكم غطاء التانكي.", "افحص ليات بخار الوقود.", "لا تتجاهل رائحة البنزين."],
+    severity: "low",
+  },
+  P0455: {
+    title: "تسريب كبير في نظام بخار الوقود",
+    summary: "تسريب واضح في نظام بخار البنزين. افحص الغطاء والليات وعلبة الفحم.",
+    drive: "تمشِ بحذر إذا فيه رائحة بنزين قوية.",
+    actions: ["افحص غطاء التانكي.", "افحص ليات EVAP وعلبة الفحم."],
+    severity: "medium",
+  },
+  P0507: {
+    title: "دوران المحرك أعلى من المطلوب عند الوقوف",
+    summary: "السلانسيه مرتفع. غالبًا تسريب هواء أو جسم خانق متسخ أو صمام هواء.",
+    drive: "القيادة ممكنة مع مراقبة الدوران.",
+    actions: ["افحص تسريب الهواء بعد الفلتر.", "نظّف جسم الخانق إذا الدوران عالي وثابت."],
+    severity: "medium",
+  },
+  P0563: {
+    title: "جهد النظام مرتفع",
+    summary: "الشحن أعلى من الطبيعي. غالبًا منظم الدينمو.",
+    drive: "الجهد العالي يضر البطارية والكمبيوتر. افحص الشحن قريب.",
+    actions: ["قس جهد البطارية والمحرك شغال.", "افحص الدينمو إذا الجهد فوق 15 فولت."],
+    severity: "high",
+  },
+  P0606: {
+    title: "خلل داخلي في وحدة التحكم",
+    summary: "الكمبيوتر سجل خطأ داخلي. قبل الحكم عليه افحص الشحن والأرضي والفيش، لأن ضعف الكهرباء يقلد عطل الكمبيوتر.",
+    drive: "إذا السيارة تطفي أو ما تدور، أوقف الاعتماد عليها.",
+    actions: ["افحص جهد البطارية والأرضي.", "افحص فيش الكمبيوتر.", "لا تغيّر الكمبيوتر قبل فحص الكهرباء."],
+    severity: "high",
+  },
+  U0100: {
+    title: "انقطاع الاتصال مع كمبيوتر المحرك",
+    summary: "وحدة أو أكثر ما توصل لكمبيوتر المكينة. غالبًا ضعف بطارية أو فيش أو سلك شبكة.",
+    drive: "إذا ما فيه أعراض، افحص الشحن أولًا. إذا السيارة تطفي، أوقفها.",
+    actions: ["افحص جهد البطارية والأقطاب.", "افحص فيش كمبيوتر المحرك.", "لا تمسح الكود قبل تسجيله."],
+    severity: "high",
+  },
+  C0035: {
+    title: "خلل في حساس سرعة العجلة",
+    summary: "حساس ABS لإحدى العجلات ما يرسل إشارة صحيحة. غالبًا الحساس أو سلكه أو الحلقة المسننة.",
+    drive: "الفرامل العادية غالبًا تعمل، لكن ABS والثبات قد يفصلان.",
+    actions: ["افحص سلك حساس السرعة عند العجلة.", "نظّف الحساس والحلقة.", "لا تتجاهل لمبة ABS إذا رجعت."],
+    severity: "medium",
+  },
 };
 
 const SYMPTOMS = [
@@ -179,12 +298,84 @@ const SYMPTOMS = [
     canContinueDriving: false,
   },
   {
-    test: /بطاري|ما تدور|ما تشتغل|دينمو|سلف/,
-    title: "السيارة لا تدور أو الشحن ضعيف",
-    answer: "إذا ما تدور، ابدأ بالبطارية والأقطاب والسلف. إذا تدور ثم تطفي أو الأنوار تضعف أثناء المشي، المشكلة أقرب للدينمو أو السير. جهد منخفض يطلع أكواد كثيرة دفعة واحدة، لذلك افحص الشحن قبل تغيير حساسات.",
-    causes: ["بطارية ضعيفة", "أقطاب مرتخية", "دينمو لا يشحن"],
-    actions: ["افحص جهد البطارية.", "نظف الأقطاب.", "افحص شحن الدينمو إذا الأنوار تضعف."],
+    test: /فيوز|ضفيرة|سلك محروق|كهرباء|ماس كهرب|شرارة كهرب/,
+    title: "عطل كهربائي",
+    answer: "العطل الكهربائي يتفحص بالترتيب: جهد البطارية، الأرضي، الفيوز، الفيش، ثم السلك، وآخر شيء القطعة أو الكمبيوتر. ضعف الشحن يطلع أكواد كثيرة مرة واحدة، لذلك لا تغيّر حساس قبل ما تقيس الجهد. إذا فيه ريحة احتراق أو سلك سخن، افصل البطارية ولا تشغل الدائرة.",
+    causes: ["فيوز أو فيش", "سلك أو أرضي ضعيف", "شحن البطارية"],
+    actions: ["قس جهد البطارية والمحرك واقف ثم شغال.", "افحص الفيوز والفيش للدائرة المذكورة.", "لا تغيّر الكمبيوتر قبل فحص الكهرباء."],
     severity: "high",
+    canContinueDriving: null,
+  },
+  {
+    test: /أنوار تضعف|الانوار تضعف|الأنوار تضعف|تطفي وهي ماشية|تطفى وهي ماشية|الشحن ضعيف/,
+    title: "ضعف الشحن أثناء المشي",
+    answer: "إذا الأنوار تضعف أو السيارة تطفي وهي ماشية، افحص الدينمو والسير ووصلة الشحن. البطارية وحدها غالبًا تسبب ضعف التشغيل، أما الضعف أثناء الدوران فأقرب للشحن. الجهد الطبيعي والمحرك شغال تقريبًا بين 13.5 و 14.8 فولت.",
+    causes: ["دينمو لا يشحن", "سير الدينمو", "وصلة شحن أو أرضي"],
+    actions: ["قس الجهد والمحرك شغال.", "افحص سير الدينمو.", "لا تكمل إذا الأنوار تضعف والطبلون يطفي."],
+    severity: "high",
+    canContinueDriving: false,
+  },
+  {
+    test: /بطاري|ما تدور|ما تشتغل|دينمو|سلف|تكة|ما يدور/,
+    title: "السيارة لا تدور أو الشحن ضعيف",
+    answer: "إذا تسمع تكة والسلف ما يدور، ابدأ بالبطارية والأقطاب. إذا السلف يدور والمكينة ما تشتغل، انتقل للشرارة والوقود وحساس الكرنك. إذا تدور ثم تطفي أو الأنوار تضعف أثناء المشي، المشكلة أقرب للدينمو. جهد أقل من 12.2 والمحرك واقف يعني بطارية ضعيفة، وأقل من 13.4 والمحرك شغال يعني الشحن ضعيف.",
+    causes: ["بطارية ضعيفة", "أقطاب أو سلف", "دينمو لا يشحن"],
+    actions: ["افحص جهد البطارية والأقطاب.", "فرّق بين تكة السلف وبين دوران بدون تشغيل.", "افحص شحن الدينمو إذا الأنوار تضعف."],
+    severity: "high",
+    canContinueDriving: null,
+  },
+  {
+    test: /دخان|دخان أبيض|دخان ازرق|دخان أزرق|دخان أسود/,
+    title: "دخان من العادم",
+    answer: "لون الدخان يحدد الاتجاه: الأبيض المستمر مع نقص ماء يشير لتسريب تبريد داخل المكينة، والأزرق يعني الزيت يحترق، والأسود يعني خليط غني أو احتراق ناقص. دخان خفيف عند التشغيل البارد قد يكون تكثف. إذا الدخان كثيف أو الحرارة ترتفع، أوقف السيارة.",
+    causes: ["تسريب تبريد", "زيت يحترق", "خليط غني أو احتراق ناقص"],
+    actions: ["حدد لون الدخان ومتى يظهر.", "افحص مستوى الماء والزيت.", "أوقف السيارة إذا الحرارة ترتفع مع الدخان."],
+    severity: "high",
+    canContinueDriving: false,
+  },
+  {
+    test: /طقطق|يطق|طرق مكينة|صوت مكينة|بيرنق/,
+    title: "صوت طرق أو طقطقة من المحرك",
+    answer: "الطرق المعدني مع ضعف زيت أو لمبة زيت خطر على المكينة. طقطقة خفيفة على البارد قد تكون بخاخ أو صمام، أما الطرق الذي يزيد مع الحمل فيحتاج فحص ضغط الزيت والبيرنق. لا تكمل إذا الصوت قوي ولمبة الزيت شغالة.",
+    causes: ["ضغط زيت ضعيف", "بيرنق أو صمام", "احتراق غير منتظم"],
+    actions: ["أوقف السيارة إذا لمبة الزيت شغالة.", "افحص مستوى الزيت.", "لا تكمل مشوار والصوت يزيد مع الدعس."],
+    severity: "high",
+    canContinueDriving: false,
+  },
+  {
+    test: /ضعف عزم|ما تسحب|سحب ضعيف|نتعة|تأخير دعسة/,
+    title: "ضعف السحب",
+    answer: "ضعف السحب يكون من وقود أو هواء أو حساس أو قير. ابدأ بفلتر الهواء وضغط الوقود وأكواد القطعة. إذا فيه تقطيع، افحص البواجي والكويل أولًا. إذا النقل يتأخر، افحص زيت القير وأكواده.",
+    causes: ["وقود أو هواء", "تقطيع احتراق", "قير أو حساس"],
+    actions: ["اقرأ أكواد القطعة.", "افحص فلتر الهواء والتقطيع.", "افحص القير إذا النقل يتأخر."],
+    severity: "medium",
+    canContinueDriving: true,
+  },
+  {
+    test: /ريحة بنزين|رائحة بنزين|ريحة احتراق|رائحة احتراق/,
+    title: "رائحة بنزين أو احتراق",
+    answer: "ريحة البنزين تعني تسريب وقود أو بخار وقود. لا تشغل السيارة داخل مكان مغلق، وافحص غطاء التانكي والليات. ريحة الاحتراق مع دخان أو حرارة تعني أوقف السيارة وافحص الزيت والكهرباء. لا تكمل إذا الريحة قوية.",
+    causes: ["تسريب وقود", "غطاء أو لي بخار", "احتراق زيت أو سلك"],
+    actions: ["أوقف السيارة إذا الريحة قوية.", "افحص غطاء التانكي وليات البنزين.", "لا تشغلها في مكان مغلق."],
+    severity: "critical",
+    canContinueDriving: false,
+  },
+  {
+    test: /مكيف|تكييف|كمبروسر/,
+    title: "المكيف لا يبرد",
+    answer: "إذا المكيف ما يبرد، فرّق بين كهرباء وميكانيكا: هل الكمبروسر يعشق وتسمع تكته؟ إذا ما يعشق، افحص الفيوز والكتاوت وضغط الفريون وحساس الضغط. إذا يعشق والهواء حار، السبب أقرب لنقص فريون أو مروحة رديتر أو ثلاجة مسدودة.",
+    causes: ["الكمبروسر لا يعشق", "نقص فريون", "مروحة أو فيوز"],
+    actions: ["تأكد هل الكمبروسر يعشق.", "افحص فيوز وكتاوت المكيف.", "افحص مروحة الرديتر إذا التبريد يضعف والسيارة واقفة."],
+    severity: "low",
+    canContinueDriving: true,
+  },
+  {
+    test: /لمبة المكينة|لمبة مكينة|تشك انج|check engine/i,
+    title: "لمبة المكينة",
+    answer: "لمبة المكينة تعني الكمبيوتر سجل خلل. إذا ثابتة، اقرأ الكود من القطعة ولا تمسحه قبل ما تعرف السبب. إذا تومض، أوقف السيارة لأن التقطيع يضر المحول الحفاز. الكود يحدد هل العطل احتراق أو حساس أو كهرباء أو عادم.",
+    causes: ["كود محفوظ في الكمبيوتر", "حساس أو احتراق", "دائرة كهربائية"],
+    actions: ["اقرأ الكود من القطعة.", "أوقف السيارة إذا اللمبة تومض.", "لا تمسح الكود قبل تسجيله."],
+    severity: "medium",
     canContinueDriving: null,
   },
   {
@@ -241,44 +432,116 @@ function familyFor(code) {
   return FAMILY[normalized.slice(0, 3)] || FAMILY[`${normalized[0]}0${normalized[2]}`] || null;
 }
 
+function practicalFromOfficial(official) {
+  const text = String(official || "");
+  if (!text) return "";
+  const cylinder = text.match(/Cylinder\s*#?\s*(\d+)/i);
+  if (/Misfire/i.test(text)) {
+    return cylinder
+      ? `تقطيع في الأسطوانة ${cylinder[1]}. افحص بوجي وكويل وبخاخ هذه الأسطوانة قبل القطع العامة.`
+      : "احتراق غير منتظم. افحص البواجي والكويل والبخاخ وتسريب الهواء.";
+  }
+  if (/Oxygen Sensor/i.test(text) && /Heater/i.test(text)) {
+    return "دائرة سخان حساس الأكسجين. هذا عطل كهربائي: فيوز، فيش، أو مقاومة السخان.";
+  }
+  if (/Oxygen Sensor/i.test(text)) {
+    return "حساس الأكسجين. افحص الفيش والتسريب قبل الحساس، ولا تغيّر المحول الحفاز من هذا الكود وحده.";
+  }
+  if (/Camshaft|Crankshaft/i.test(text)) {
+    return "حساس توقيت المحرك. ابدأ بالفيش والسلك والإشارة، ثم الحساس، ثم التوقيت الميكانيكي.";
+  }
+  if (/Lost Communication|Communication/i.test(text)) {
+    return "انقطاع اتصال بين وحدات السيارة. افحص البطارية والأرضي والفيش قبل الوحدة نفسها.";
+  }
+  if (/Voltage|Charging/i.test(text)) {
+    return "جهد الكهرباء خارج النطاق. قس البطارية والشحن قبل تغيير الحساسات.";
+  }
+  if (/Circuit|Sensor/i.test(text)) {
+    return "العطل في دائرة كهربائية أو إشارة حساس. افحص الفيش والسلك والجهد ثم القطعة.";
+  }
+  if (/Lean/i.test(text)) return "الخليط فقير: هواء أكثر أو وقود أقل. افحص تسريب الهواء وضغط الوقود.";
+  if (/Rich/i.test(text)) return "الخليط غني: وقود أكثر من اللازم. افحص البخاخ وحساس الأكسجين وضغط الوقود.";
+  if (/Catalyst/i.test(text)) return "كفاءة العادم منخفضة. افحص حساسات الأكسجين وتسريب العادم قبل المحول.";
+  if (/Thermostat|Coolant|Overheat/i.test(text)) return "دائرة التبريد أو قراءة الحرارة. افحص مستوى الماء والبلف والحساس.";
+  if (/Transmission|Gear/i.test(text)) return "ناقل الحركة. افحص زيت القير وأكواده قبل تغيير القطع.";
+  if (/Evaporative|EVAP|Purge/i.test(text)) return "نظام بخار الوقود. افحص غطاء التانكي والليات.";
+  return "";
+}
+
+function faultKind(code, official) {
+  const text = `${code} ${official || ""}`;
+  if (/Circuit|Sensor|Communication|Voltage|Module|Heater|Relay|Switch/i.test(text) || /^[BU]/i.test(code)) {
+    return "كهربائي";
+  }
+  if (/Misfire|Lean|Rich|Catalyst|Coolant|Pressure|Thermostat|Transmission/i.test(text)) {
+    return "ميكانيكي أو خليط، مع احتمال حساس";
+  }
+  return SYSTEM[String(code || "")[0]] || "السيارة";
+}
+
+function readingNote(code, telemetry) {
+  if (!telemetry) return "";
+  const voltage = Number(telemetry.batteryV);
+  const coolant = Number(telemetry.coolantTemp);
+  const rpm = Number(telemetry.rpm);
+  if (/^P056|^U0/i.test(code) && Number.isFinite(voltage)) {
+    const state = rpm > 400 ? "والمحرك شغال" : "والمحرك واقف";
+    return ` آخر جهد محفوظ ${voltage} فولت ${state}.`;
+  }
+  if (/^P011|^P012|^P0217/i.test(code) && Number.isFinite(coolant)) {
+    return ` آخر حرارة تبريد محفوظة ${coolant}°.`;
+  }
+  return "";
+}
+
 export function explainFaultCode(code, extra = {}) {
   const normalized = String(code || "").trim().toUpperCase();
   const exact = EXACT[normalized];
   const family = familyFor(normalized);
   const official = officialLookup()[normalized] || extra.descriptionEn || null;
+  const practical = practicalFromOfficial(official);
   const storedTitle = String(extra.descriptionAr || "").trim();
   const storedCauses = Array.isArray(extra.possibleCauses) ? extra.possibleCauses.filter(Boolean).slice(0, 3) : [];
   const storedAction = String(extra.actionReasonAr || "").trim();
-  const base = exact || family || {
-    title: storedTitle || official || "كود من وحدة التحكم",
-    summary: official
-      ? `الكود ${normalized} يعني: ${official}.`
-      : `الكود ${normalized} من نظام ${SYSTEM[normalized[0]] || "السيارة"}.`,
+  const base = exact || (official
+    ? {
+        title: practical || family?.title || official,
+        summary: practical || family?.summary || `الكود ${normalized} يعني: ${official}.`,
+        drive: family?.drive || "راقب الأعراض ولا تمسح الكود قبل ما تسجله.",
+        actions: family?.actions || ["سجّل متى يظهر الكود.", "افحص السبب قبل مسح الكود."],
+        severity: extra.severity || family?.severity || "medium",
+      }
+    : family) || {
+    title: storedTitle || "كود من وحدة التحكم",
+    summary: `الكود ${normalized} من نظام ${SYSTEM[normalized[0]] || "السيارة"}.`,
     drive: "راقب الأعراض ولا تمسح الكود قبل ما تسجله.",
     actions: ["سجّل متى يظهر الكود.", "افحص السبب قبل مسح الكود."],
     severity: extra.severity || "medium",
   };
 
   const officialBit = official && !String(base.summary).includes(official) ? ` المعنى الفني: ${official}.` : "";
+  const kindBit = ` النوع: ${faultKind(normalized, official)}.`;
+  const readingBit = readingNote(normalized, extra.telemetry);
   const summary = storedCauses.length
-    ? `${base.summary}${officialBit} الأسباب المسجلة: ${storedCauses.join("، ")}.`
-    : `${base.summary}${officialBit}`;
+    ? `${base.summary}${officialBit}${kindBit}${readingBit} الأسباب المسجلة: ${storedCauses.join("، ")}.`
+    : `${base.summary}${officialBit}${kindBit}${readingBit}`;
 
   return {
     code: normalized,
     title: storedTitle || base.title,
     summary,
     drive: base.drive,
-    actions: storedAction ? [storedAction, ...base.actions].slice(0, 3) : base.actions,
+    actions: storedAction ? [storedAction, ...base.actions].slice(0, 4) : base.actions,
     official,
     system: SYSTEM[normalized[0]] || "السيارة",
     severity: extra.severity || base.severity,
+    kind: faultKind(normalized, official),
   };
 }
 
 export function formatFaultGuideLine(fault) {
   const guide = explainFaultCode(fault.code, fault);
-  return `- ${guide.code}: ${guide.title}. ${guide.summary} القيادة: ${guide.drive} الحل: ${guide.actions.join(" ")}`;
+  return `- ${guide.code}: ${guide.title}. ${guide.summary} القيادة: ${guide.drive} الحل: ${guide.actions.join(" ثم ")}`;
 }
 
 export function formatAskedCodeGuide(message) {
@@ -305,7 +568,28 @@ function result(answer, severity, canContinueDriving, causes, actions) {
 }
 
 function asksAboutFaults(message) {
-  return /عطل|أعطال|اعطال|كود|أكواد|اكواد|لمبة|القطعة|تشخيص|DTC|مكينة/i.test(message);
+  return /عطل|أعطال|اعطال|كود|أكواد|اكواد|لمبة|القطعة|تشخيص|شخص|كهرب|DTC|مكينة/i.test(message);
+}
+
+function telemetrySummary(vehicle) {
+  const telemetry = vehicle?.telemetry;
+  if (!telemetry) return "ما فيه قراءة محفوظة من القطعة حتى الآن.";
+  const parts = [];
+  if (telemetry.rpm != null) parts.push(`الدوران ${telemetry.rpm}`);
+  if (telemetry.coolantTemp != null) parts.push(`حرارة التبريد ${telemetry.coolantTemp}°`);
+  if (telemetry.batteryV != null) parts.push(`الجهد ${telemetry.batteryV} فولت`);
+  if (telemetry.engineLoad != null) parts.push(`الحمل ${telemetry.engineLoad}%`);
+  if (telemetry.speedKmh != null) parts.push(`السرعة ${telemetry.speedKmh} كم/س`);
+  if (!parts.length) return "القراءة المحفوظة من القطعة ناقصة.";
+  const voltage = Number(telemetry.batteryV);
+  const rpm = Number(telemetry.rpm);
+  let note = "";
+  if (Number.isFinite(voltage) && rpm > 400 && voltage < 13.4) note = " الجهد أثناء الدوران منخفض، افحص الشحن.";
+  else if (Number.isFinite(voltage) && !(rpm > 400) && voltage < 12.2) note = " الجهد والمحرك واقف منخفض، افحص البطارية.";
+  else if (Number.isFinite(voltage) && voltage > 15) note = " الجهد مرتفع، افحص منظم الدينمو.";
+  const coolant = Number(telemetry.coolantTemp);
+  if (Number.isFinite(coolant) && coolant >= 110) note += " حرارة التبريد عالية.";
+  return `آخر قراءة من القطعة: ${parts.join("، ")}.${note}`;
 }
 
 function asksAboutMaintenanceOnly(message) {
@@ -325,9 +609,9 @@ export function localFaultAnswer(message, snapshot) {
   const name = primary ? vehicleName(primary) : "سيارتك";
 
   if (codes.length) {
-    const guides = codes.slice(0, 4).map((code) => explainFaultCode(code));
+    const guides = codes.slice(0, 4).map((code) => explainFaultCode(code, { telemetry: primary?.telemetry }));
     const answer = guides
-      .map((guide) => `${guide.code} على ${name}: ${guide.title}. ${guide.summary} ${guide.drive} الحل: ${guide.actions.join(" ")}`)
+      .map((guide) => `${guide.code} على ${name}: ${guide.title}. ${guide.summary} القيادة: ${guide.drive} الحل: ${guide.actions.join(" ثم ")}.`)
       .join(" ");
     const worst = guides.some((guide) => guide.severity === "high" || guide.severity === "critical") ? "high" : "medium";
     return result(
@@ -340,7 +624,8 @@ export function localFaultAnswer(message, snapshot) {
   }
 
   if (symptom) {
-    return result(`${name}: ${symptom.answer}`, symptom.severity, symptom.canContinueDriving, symptom.causes, symptom.actions);
+    const reading = primary ? ` ${telemetrySummary(primary)}` : "";
+    return result(`${name}: ${symptom.answer}${reading}`, symptom.severity, symptom.canContinueDriving, symptom.causes, symptom.actions);
   }
 
   if (!vehicles.length) {
@@ -356,13 +641,14 @@ export function localFaultAnswer(message, snapshot) {
   const blocks = vehicles.map((vehicle) => {
     const faults = Array.isArray(vehicle.faults) ? vehicle.faults : [];
     if (!faults.length) {
-      return `${vehicleName(vehicle)}: ما فيه أكواد أعطال نشطة مسجلة من القطعة. إذا لمبة المكينة طافية، السيارة ما سجلت كود حاليًا. إذا اللمبة شغالة، اربط القطعة واعمل فحص عشان الكود يطلع وأعطيك حله.`;
+      return `${vehicleName(vehicle)}: ما فيه أكواد أعطال نشطة مسجلة من القطعة. ${telemetrySummary(vehicle)} إذا لمبة المكينة طافية، السيارة ما سجلت كود حاليًا. إذا اللمبة شغالة أو فيه عرض ميكانيكي أو كهربائي، صف العرض: حرارة، تقطيع، ضعف تشغيل، شحن، فرامل، أو صوت.`;
     }
     return faults
       .slice(0, 6)
       .map((fault) => {
-        const guide = explainFaultCode(fault.code, fault);
-        return `${vehicleName(vehicle)} فيها ${guide.code}: ${guide.title}. ${guide.summary} ${guide.drive} الحل: ${guide.actions.join(" ")}`;
+        const guide = explainFaultCode(fault.code, { ...fault, telemetry: vehicle.telemetry });
+        const status = fault.status === "pending" ? "معلّق" : "نشط";
+        return `${vehicleName(vehicle)} فيها ${guide.code} (${status}): ${guide.title}. ${guide.summary} القيادة: ${guide.drive} الحل: ${guide.actions.join(" ثم ")}.`;
       })
       .join(" ");
   });
