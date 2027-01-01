@@ -3,6 +3,7 @@ import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db, fuelLogsTable, maintenanceLogsTable, vehiclesTable } from "@workspace/db";
 import { z } from "zod";
 import { checkOdometerConsistency } from "../services/odometer-consistency.mjs";
+import { applyVehicleOdometerReading } from "../services/odometer-sync";
 
 const router: IRouter = Router();
 
@@ -288,10 +289,18 @@ router.post("/fuel", async (req, res): Promise<void> => {
     notes: notes ?? null,
   }).returning();
 
-  // Update vehicle odometer if this reading is higher
-  await db.update(vehiclesTable)
-    .set({ odometerKm })
-    .where(and(eq(vehiclesTable.id, vehicleId), sql`odometer_km < ${odometerKm}`));
+  const applied = await applyVehicleOdometerReading({
+    vehicleId,
+    userId: req.userId,
+    km: odometerKm,
+    source: "fuel",
+    recordedAt: log.filledAt,
+    alwaysRefresh: true,
+  });
+  if (!applied.ok) {
+    res.status(applied.status).json({ error: applied.error });
+    return;
+  }
 
   res.status(201).json({
     id: log.id,

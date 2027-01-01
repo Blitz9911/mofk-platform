@@ -1,5 +1,7 @@
 import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
+import { z } from "zod";
+import { applyVehicleOdometerReading } from "../services/odometer-sync";
 import { describeVehicleLink } from "../services/vehicle-health-engine.mjs";
 import {
   db,
@@ -248,6 +250,90 @@ router.get(
         })),
       ),
     );
+  },
+);
+
+const LiveTelemetryBody = z.object({
+  time: z.string().optional(),
+  sessionId: z.string().uuid().optional(),
+  rpm: z.number().nullable().optional(),
+  speedKmh: z.number().nullable().optional(),
+  coolantTemp: z.number().nullable().optional(),
+  intakeTemp: z.number().nullable().optional(),
+  batteryV: z.number().nullable().optional(),
+  fuelLevelPct: z.number().nullable().optional(),
+  engineLoad: z.number().nullable().optional(),
+  throttlePos: z.number().nullable().optional(),
+  odometerKm: z.unknown().optional(),
+});
+
+router.post(
+  "/diagnostics/live/:vehicleId",
+  async (req, res): Promise<void> => {
+    const params = GetLiveTelemetryParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const body = LiveTelemetryBody.safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ error: body.error.message });
+      return;
+    }
+    const [vehicle] = await db
+      .select()
+      .from(vehiclesTable)
+      .where(
+        and(
+          eq(vehiclesTable.id, params.data.vehicleId),
+          eq(vehiclesTable.userId, req.userId),
+        ),
+      );
+    if (!vehicle) {
+      res.status(404).json({ error: "Vehicle not found" });
+      return;
+    }
+
+    const [saved] = await db
+      .insert(telemetryTable)
+      .values({
+        vehicleId: vehicle.id,
+        sessionId: body.data.sessionId ?? null,
+        time: body.data.time ? new Date(body.data.time) : new Date(),
+        rpm: body.data.rpm ?? null,
+        speedKmh: body.data.speedKmh ?? null,
+        coolantTemp: body.data.coolantTemp ?? null,
+        intakeTemp: body.data.intakeTemp ?? null,
+        batteryV: body.data.batteryV != null ? String(body.data.batteryV) : null,
+        fuelLevelPct: body.data.fuelLevelPct ?? null,
+        engineLoad: body.data.engineLoad ?? null,
+        throttlePos: body.data.throttlePos ?? null,
+      })
+      .returning();
+
+    const adapterKm = Number(body.data.odometerKm);
+    if (Number.isFinite(adapterKm) && adapterKm > 0) {
+      await applyVehicleOdometerReading({
+        vehicleId: vehicle.id,
+        userId: req.userId,
+        km: adapterKm,
+        source: "obd",
+        recordedAt: saved.time,
+        alwaysRefresh: false,
+      }).catch(() => null);
+    }
+
+    res.status(201).json({
+      time: saved.time,
+      rpm: saved.rpm,
+      speedKmh: saved.speedKmh,
+      coolantTemp: saved.coolantTemp,
+      intakeTemp: saved.intakeTemp,
+      batteryV: saved.batteryV != null ? Number(saved.batteryV) : null,
+      fuelLevelPct: saved.fuelLevelPct,
+      engineLoad: saved.engineLoad,
+      throttlePos: saved.throttlePos,
+    });
   },
 );
 

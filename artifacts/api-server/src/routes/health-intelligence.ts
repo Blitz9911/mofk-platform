@@ -22,6 +22,7 @@ import { extractInvoiceFromImage } from "../services/ocr-adapter";
 import { enqueueNotification } from "../services/notification-orchestrator";
 import { explainOwnedRecommendation } from "../services/explain-owned-recommendation";
 import { logCompletedMaintenance } from "../services/recommendation-store";
+import { applyVehicleOdometerReading } from "../services/odometer-sync";
 import {
   describeVehicleLink,
   estimateDailyKm,
@@ -149,8 +150,16 @@ router.post("/vehicles/:vehicleId/odometer", async (req, res): Promise<void> => 
       recordedAt,
     })
     .returning();
-  if (!row.estimated && valid.km > vehicle.odometerKm) {
-    await db.update(vehiclesTable).set({ odometerKm: valid.km }).where(eq(vehiclesTable.id, vehicle.id));
+  if (!row.estimated) {
+    await applyVehicleOdometerReading({
+      vehicleId: vehicle.id,
+      userId: req.userId,
+      km: valid.km,
+      source: source === "obd" || source === "obd_01a6" ? "obd" : "manual",
+      recordedAt,
+      alwaysRefresh: true,
+      recordHistory: false,
+    });
   }
   res.status(201).json(row);
 });

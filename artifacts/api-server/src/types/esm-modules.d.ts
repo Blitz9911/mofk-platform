@@ -62,6 +62,25 @@ declare module "*.mjs" {
     disclaimer: string;
   } | null;
   export function checkOdometerConsistency(input?: Record<string, unknown>): { ok: true; km: number } | { ok: false; error: string };
+  export function pickBestConfirmedOdometerKm(input?: Record<string, unknown>): { km: number | null; source: string | null };
+  export function oilScheduleFromOdometer(input?: Record<string, unknown>): {
+    serviceType: string;
+    nextDueKm: number | null;
+    nextDueAt: string | null;
+    remainingKm: number | null;
+    remainingDays: number | null;
+    status: string;
+    odometerKm: number | null;
+  };
+  export function oilNotificationFromSchedule(schedule?: Record<string, unknown> | null): {
+    type: string;
+    severity: string;
+    sourceKey: string;
+    titleAr: string;
+    bodyAr: string;
+    remainingKm?: number;
+    threshold?: number;
+  } | null;
   export function findOdometerConflicts(readings?: Array<Record<string, unknown>>): Array<Record<string, unknown>>;
   export function formatAskedCodeGuide(message: string): string
   export function localFaultAnswer(message: string, snapshot: { vehicles?: Array<Record<string, unknown>> }): {

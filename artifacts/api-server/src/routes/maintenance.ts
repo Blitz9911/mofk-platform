@@ -9,6 +9,8 @@ import {
   GetUpcomingMaintenanceResponse,
 } from "@workspace/api-zod";
 import { logCompletedMaintenance } from "../services/recommendation-store";
+import { applyVehicleOdometerReading, refreshMaintenanceScheduleStatuses } from "../services/odometer-sync";
+import { computeScheduleStatus, MAINTENANCE_RULES } from "../services/maintenance-recommendations.mjs";
 
 const router: IRouter = Router();
 
@@ -20,7 +22,8 @@ async function ownedVehicle(vehicleId: string, userId: string) {
   return v ?? null;
 }
 
-async function scheduleForVehicle(vehicleId: string) {
+async function scheduleForVehicle(vehicleId: string, odometerKm: number) {
+  await refreshMaintenanceScheduleStatuses(vehicleId, odometerKm);
   const rows = await db
     .select()
     .from(maintenanceTable)
@@ -40,7 +43,7 @@ router.get("/vehicles/:vehicleId/maintenance", async (req, res): Promise<void> =
     res.status(404).json({ error: "Vehicle not found" });
     return;
   }
-  res.json(await scheduleForVehicle(params.data.vehicleId));
+  res.json(await scheduleForVehicle(params.data.vehicleId, Number(vehicle.odometerKm ?? 0)));
 });
 
 router.get("/maintenance/:vehicleId/schedule", async (req, res): Promise<void> => {
@@ -54,7 +57,7 @@ router.get("/maintenance/:vehicleId/schedule", async (req, res): Promise<void> =
     res.status(404).json({ error: "Vehicle not found" });
     return;
   }
-  res.json(await scheduleForVehicle(params.data.vehicleId));
+  res.json(await scheduleForVehicle(params.data.vehicleId, Number(vehicle.odometerKm ?? 0)));
 });
 
 router.get("/maintenance/logs", async (req, res): Promise<void> => {
@@ -116,6 +119,16 @@ async function handleLog(req: import("express").Request & { userId: string }, re
     res.status(result.status).json({ error: result.error });
     return;
   }
+  if (body.data.doneAtKm != null) {
+    await applyVehicleOdometerReading({
+      vehicleId: params.data.vehicleId,
+      userId: req.userId,
+      km: body.data.doneAtKm,
+      source: "maintenance",
+      recordedAt: body.data.doneAt,
+      alwaysRefresh: true,
+    }).catch(() => null);
+  }
   res.status(201).json(result.schedule ?? { ok: true, id: result.log.id });
 }
 
@@ -140,6 +153,7 @@ router.get("/maintenance/upcoming", async (req, res): Promise<void> => {
       vehicleNickname: vehiclesTable.nickname,
       vehicleMake: vehiclesTable.make,
       vehicleModel: vehiclesTable.model,
+      vehicleOdometerKm: vehiclesTable.odometerKm,
       daysUntilDue: sql<number>`CASE WHEN ${maintenanceTable.nextDueAt} IS NULL THEN NULL ELSE EXTRACT(DAY FROM (${maintenanceTable.nextDueAt} - now()))::int END`,
     })
     .from(maintenanceTable)
@@ -151,7 +165,18 @@ router.get("/maintenance/upcoming", async (req, res): Promise<void> => {
       ),
     )
     .orderBy(asc(maintenanceTable.nextDueAt));
-  res.json(GetUpcomingMaintenanceResponse.parse(rows));
+  res.json(GetUpcomingMaintenanceResponse.parse(rows.map((row) => {
+    const rule = MAINTENANCE_RULES[row.serviceType as keyof typeof MAINTENANCE_RULES];
+    const status = computeScheduleStatus({
+      nextDueAt: row.nextDueAt,
+      nextDueKm: row.nextDueKm,
+      odometerKm: row.vehicleOdometerKm,
+      soonKm: rule?.soonKm,
+      soonDays: rule?.soonDays,
+    });
+    const { vehicleOdometerKm: _vehicleOdometerKm, ...item } = row;
+    return { ...item, status: status.status };
+  })));
 });
 
 export default router;

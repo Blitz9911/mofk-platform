@@ -25,6 +25,7 @@ import {
   PairAdapterBody,
   PairAdapterResponse,
 } from "@workspace/api-zod";
+import { applyVehicleOdometerReading } from "../services/odometer-sync";
 
 const router: IRouter = Router();
 
@@ -284,16 +285,40 @@ router.patch("/vehicles/:vehicleId", async (req, res): Promise<void> => {
     res.status(400).json({ error: body.error.message });
     return;
   }
-  const [v] = await db
-    .update(vehiclesTable)
-    .set(body.data)
-    .where(
-      and(
-        eq(vehiclesTable.id, params.data.vehicleId),
-        eq(vehiclesTable.userId, req.userId),
-      ),
-    )
-    .returning();
+  const { odometerKm, ...identityPatch } = body.data;
+  if (odometerKm != null) {
+    const applied = await applyVehicleOdometerReading({
+      vehicleId: params.data.vehicleId,
+      userId: req.userId,
+      km: odometerKm,
+      source: "obd",
+      alwaysRefresh: false,
+    });
+    if (!applied.ok) {
+      res.status(applied.status).json({ error: applied.error });
+      return;
+    }
+  }
+  const [v] = Object.keys(identityPatch).length
+    ? await db
+        .update(vehiclesTable)
+        .set(identityPatch)
+        .where(
+          and(
+            eq(vehiclesTable.id, params.data.vehicleId),
+            eq(vehiclesTable.userId, req.userId),
+          ),
+        )
+        .returning()
+    : await db
+        .select()
+        .from(vehiclesTable)
+        .where(
+          and(
+            eq(vehiclesTable.id, params.data.vehicleId),
+            eq(vehiclesTable.userId, req.userId),
+          ),
+        );
   if (!v) {
     res.status(404).json({ error: "Vehicle not found" });
     return;

@@ -9,7 +9,8 @@ import {
   vehicleDocumentsTable,
   vehiclesTable,
 } from "@workspace/db";
-import { computeScheduleStatus } from "./maintenance-recommendations.mjs";
+import { computeScheduleStatus, serviceLabelAr } from "./maintenance-recommendations.mjs";
+import { oilNotificationFromSchedule, oilScheduleFromOdometer } from "./oil-schedule.mjs";
 import { enqueueNotification } from "./notification-orchestrator";
 import { actionUrlForType, isClosedStatus, notificationTypeForRecommendation } from "./notification-policy.mjs";
 import {
@@ -68,21 +69,35 @@ export async function runDueNotificationScan() {
         skipped += 1;
         continue;
       }
+      const oilAlert =
+        item.serviceType === "oil_change"
+          ? oilNotificationFromSchedule({
+              ...oilScheduleFromOdometer({
+                lastDoneKm: item.lastDoneKm,
+                lastDoneAt: item.lastDoneAt,
+                odometerKm: vehicle.odometerKm,
+              }),
+              nextDueKm: item.nextDueKm,
+              remainingKm: status.remainingKm,
+            })
+          : null;
+      const serviceLabel = serviceLabelAr(item.serviceType);
       const remainingKm = Number(alert.remainingKm);
-      const remainingLabel =
-        Number.isFinite(remainingKm) && remainingKm > 0
-          ? `باقي ${Math.round(remainingKm)} كم على موعد صيانة ${item.serviceType}.`
-          : "راجع جدول الصيانة داخل التطبيق.";
       const result = await enqueueNotification({
         userId: vehicle.userId,
         vehicleId: vehicle.id,
         type: String(alert.type),
         severity: String(alert.severity),
-        titleAr: alert.type === "maintenance_overdue" ? "موعد الصيانة متأخر" : "قرب موعد صيانة سيارتك 🔧",
+        titleAr:
+          oilAlert?.titleAr
+          || (alert.type === "maintenance_overdue" ? `تأخر موعد ${serviceLabel}` : `قرب موعد ${serviceLabel}`),
         bodyAr:
-          alert.type === "maintenance_overdue"
-            ? "حسب البيانات المسجلة، تجاوزت سيارتك موعد الصيانة. راجع التفاصيل."
-            : "سيارتك اقتربت من موعد الصيانة المسجل. افتح مفك لمعرفة التفاصيل.",
+          oilAlert?.bodyAr
+          || (alert.type === "maintenance_overdue"
+            ? `عداد السيارة ${Number(vehicle.odometerKm).toLocaleString("en-US")} كم، وموعد ${serviceLabel} متأخر.`
+            : Number.isFinite(remainingKm) && remainingKm > 0
+              ? `باقي ${Math.round(remainingKm).toLocaleString("en-US")} كم على ${serviceLabel}.`
+              : `راجع موعد ${serviceLabel} داخل التطبيق.`),
         actionUrl: actionUrlForType(String(alert.type)),
         sourceKey: String(alert.sourceKey),
       });
