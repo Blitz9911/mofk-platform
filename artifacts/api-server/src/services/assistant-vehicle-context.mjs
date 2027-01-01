@@ -5,7 +5,7 @@ import {
   serviceLabelAr,
 } from "./maintenance-recommendations.mjs";
 import { formatFaultGuideLine } from "./fault-guide.mjs";
-import { findOdometerConflicts } from "./odometer-consistency.mjs";
+import { checkOdometerConsistency, findOdometerConflicts } from "./odometer-consistency.mjs";
 
 const STATUS_AR = {
   overdue: "متأخرة",
@@ -163,9 +163,30 @@ function maintenanceResult(answer, recommendations) {
   };
 }
 
+function kmNumbersInText(text) {
+  return [...String(text || "").replace(/,/g, "").matchAll(/\d{4,7}/g)]
+    .map((match) => Number(match[0]))
+    .filter((km) => Number.isFinite(km) && km >= 1000 && (km < 1900 || km > 2100));
+}
+
 export function localOdometerAnswer(message, snapshot) {
   const text = String(message || "").trim();
-  if (!text || !/عداد|ممشى|قراءة العداد/.test(text)) return null;
+  const mentioned = kmNumbersInText(text);
+  const asksAboutReading = /عداد|ممشى|قراءة العداد/.test(text);
+  const asksAboutEntry = mentioned.length >= 2 && /صيانة|بنزين/.test(text);
+  if (!text || (!asksAboutReading && !asksAboutEntry)) return null;
+  if (mentioned.length >= 2) {
+    const checked = checkOdometerConsistency({
+      previousKm: mentioned[0],
+      nextKm: mentioned[mentioned.length - 1],
+    });
+    if (!checked.ok) {
+      return maintenanceResult(
+        `القراءة غلط. ${checked.error} لا تعتمد على الرقم الغلط في الصيانة أو صرفية البنزين أو التحليل.`,
+        ["راجع قراءة العداد قبل الاعتماد على الصيانة أو صرفية البنزين."],
+      );
+    }
+  }
   const vehicles = Array.isArray(snapshot?.vehicles) ? snapshot.vehicles : [];
   const blocks = vehicles.map((vehicle) => {
     const odometer = vehicle.odometerKm ?? vehicle.odometer_km;

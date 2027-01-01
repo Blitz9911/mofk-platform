@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
-import { db, fuelLogsTable, vehiclesTable } from "@workspace/db";
+import { db, fuelLogsTable, maintenanceLogsTable, vehiclesTable } from "@workspace/db";
 import { z } from "zod";
 import { checkOdometerConsistency } from "../services/odometer-consistency.mjs";
 
@@ -236,7 +236,7 @@ router.post("/fuel", async (req, res): Promise<void> => {
   const { vehicleId, filledAt, odometerKm, liters, pricePerLiterSar, fuelGrade, stationNameAr, isFull, notes } = body.data;
 
   // Verify ownership
-  const v = await db.select({ id: vehiclesTable.id, odometerKm: vehiclesTable.odometerKm, createdAt: vehiclesTable.createdAt })
+  const v = await db.select({ id: vehiclesTable.id, odometerKm: vehiclesTable.odometerKm })
     .from(vehiclesTable)
     .where(and(eq(vehiclesTable.id, vehicleId), eq(vehiclesTable.userId, req.userId)))
     .limit(1);
@@ -245,10 +245,25 @@ router.post("/fuel", async (req, res): Promise<void> => {
     return;
   }
 
+  const [lastMaintenance] = await db
+    .select({ at: maintenanceLogsTable.doneAt })
+    .from(maintenanceLogsTable)
+    .where(and(eq(maintenanceLogsTable.vehicleId, vehicleId), eq(maintenanceLogsTable.userId, req.userId)))
+    .orderBy(desc(maintenanceLogsTable.doneAt))
+    .limit(1);
+  const [lastFuel] = await db
+    .select({ at: fuelLogsTable.filledAt })
+    .from(fuelLogsTable)
+    .where(and(eq(fuelLogsTable.vehicleId, vehicleId), eq(fuelLogsTable.userId, req.userId)))
+    .orderBy(desc(fuelLogsTable.filledAt))
+    .limit(1);
+  const previousTimes = [lastMaintenance?.at, lastFuel?.at]
+    .map((value) => (value ? new Date(value).getTime() : Number.NaN))
+    .filter((value) => Number.isFinite(value));
   const odometerCheck = checkOdometerConsistency({
     previousKm: v[0].odometerKm,
     nextKm: odometerKm,
-    previousAt: v[0].createdAt,
+    previousAt: previousTimes.length ? new Date(Math.max(...previousTimes)) : null,
     nextAt: filledAt || new Date(),
   });
   if (!odometerCheck.ok) {

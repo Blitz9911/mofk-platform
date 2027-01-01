@@ -3,6 +3,7 @@ import {
   db,
   dtcCodesTable,
   maintenanceApprovalRequestsTable,
+  fuelLogsTable,
   maintenanceLogsTable,
   maintenanceRulesTable,
   maintenanceTable,
@@ -33,6 +34,26 @@ import {
   resolveMaintenanceRule,
 } from "./vehicle-health-engine.mjs";
 import { checkOdometerConsistency } from "./odometer-consistency.mjs";
+
+async function latestOdometerReadingAt(vehicleId: string, userId: string) {
+  const [maintenance] = await db
+    .select({ at: maintenanceLogsTable.doneAt })
+    .from(maintenanceLogsTable)
+    .where(and(eq(maintenanceLogsTable.vehicleId, vehicleId), eq(maintenanceLogsTable.userId, userId)))
+    .orderBy(desc(maintenanceLogsTable.doneAt))
+    .limit(1);
+  const [fuel] = await db
+    .select({ at: fuelLogsTable.filledAt })
+    .from(fuelLogsTable)
+    .where(and(eq(fuelLogsTable.vehicleId, vehicleId), eq(fuelLogsTable.userId, userId)))
+    .orderBy(desc(fuelLogsTable.filledAt))
+    .limit(1);
+  const times = [maintenance?.at, fuel?.at]
+    .map((value) => (value ? new Date(value).getTime() : Number.NaN))
+    .filter((value) => Number.isFinite(value));
+  if (!times.length) return null;
+  return new Date(Math.max(...times));
+}
 
 function toIso(value: Date | string | null | undefined) {
   if (!value) return null;
@@ -295,10 +316,11 @@ export async function logCompletedMaintenance(input: {
 
   const doneAt = new Date(input.doneAt);
   const doneAtKm = input.doneAtKm == null ? vehicle.odometerKm : Number(input.doneAtKm);
+  const previousAt = await latestOdometerReadingAt(input.vehicleId, input.userId);
   const odometerCheck = checkOdometerConsistency({
     previousKm: vehicle.odometerKm,
     nextKm: doneAtKm,
-    previousAt: vehicle.createdAt,
+    previousAt,
     nextAt: doneAt,
   });
   if (!odometerCheck.ok) {

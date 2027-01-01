@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   formatAssistantVehicleContext,
   localMaintenanceAnswer,
+  localOdometerAnswer,
   predictAssistantMaintenance,
 } from "../src/services/assistant-vehicle-context.mjs";
 
@@ -57,6 +58,17 @@ test("answers the oil due date from the logged service", () => {
   assert.ok(reply);
   assert.match(reply.answer, /54989/);
   assert.match(reply.answer, /44989/);
+});
+
+test("calls a jump from 10000 to 50000 a wrong odometer reading", () => {
+  const reply = localOdometerAnswer(
+    "ممشى السيارة بالبداية 10000 وبعدين الصيانة أو البنزين 50000",
+    { vehicles: [{ ...civic, faults: [], maintenance: [], fuel: [], maintenanceLogs: [] }] },
+  );
+  assert.ok(reply);
+  assert.match(reply.answer, /غلط/);
+  assert.match(reply.answer, /10,000/);
+  assert.match(reply.answer, /50,000/);
 });
 
 test("says when the account has no vehicles", () => {
