@@ -44,6 +44,7 @@ test("formats recorded faults and upcoming maintenance for the assistant", () =>
   assert.match(text, /44989/);
   assert.match(text, /لا توجد أكواد أعطال نشطة مسجلة/);
   assert.match(text, /فحص الفرامل: متأخرة/);
+  assert.match(text, /تغيير الزيت: مجدولة/);
   assert.match(text, /بنود مجدولة بعيدة/);
 });
 

@@ -106,11 +106,11 @@ export function formatAssistantVehicleContext(snapshot) {
       ? faults.map((fault) => formatFaultGuideLine(fault))
       : ["- لا توجد أكواد أعطال نشطة مسجلة من القطعة."];
     const dueMaintenance = maintenance.filter((item) => item.scheduleStatus === "overdue" || item.scheduleStatus === "upcoming");
-    const laterCount = maintenance.filter((item) => item.scheduleStatus === "scheduled").length;
-    const maintenanceLines = dueMaintenance.length
-      ? dueMaintenance.slice(0, 8).map(maintenanceLine)
-      : ["- لا توجد صيانة متأخرة أو قريبة."];
-    if (laterCount) maintenanceLines.push(`- بنود مجدولة بعيدة: ${laterCount}`);
+    const loggedScheduled = maintenance.filter((item) => item.scheduleStatus === "scheduled" && !item.assumedBaseline);
+    const laterCount = maintenance.filter((item) => item.scheduleStatus === "scheduled" && item.assumedBaseline).length;
+    const maintenanceLines = [...dueMaintenance, ...loggedScheduled].slice(0, 10).map(maintenanceLine);
+    if (!maintenanceLines.length) maintenanceLines.push("- لا توجد صيانة متأخرة أو قريبة.");
+    if (laterCount) maintenanceLines.push(`- بنود مجدولة بعيدة بلا سجل مكتمل: ${laterCount}`);
     const odometer = vehicle.odometerKm ?? vehicle.odometer_km;
     return [
       `المركبة: ${vehicleTitle(vehicle)}`,
