@@ -73,6 +73,7 @@ test("returns validated structured AI result from a mocked OpenAI response", asy
   assert.equal(calls[0].max_output_tokens, 1600);
   assert.match(calls[0].input[0].content, /كهرباء السيارات/);
   assert.match(calls[0].input[0].content, /ميكانيكا السيارات/);
+  assert.match(calls[0].input[0].content, /جملتين إلى أربع جمل/);
   assert.equal(calls[0].input[1].content, "وش سبب لمبة المكينة؟");
 });
 

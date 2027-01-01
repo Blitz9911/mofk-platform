@@ -29,7 +29,8 @@ test("answers a stored fault without asking to scan again", () => {
 
   assert.ok(reply);
   assert.match(reply.answer, /P0300/);
-  assert.match(reply.answer, /الحل:/);
+  assert.match(reply.answer, /بواجي|كويل/);
+  assert.doesNotMatch(reply.answer, /المعنى الفني|الأسباب المحتملة|التوصية:/);
   assert.doesNotMatch(reply.answer, /سأفحص|رح أفحص|خلني أشوف/);
 });
 
@@ -53,7 +54,8 @@ test("leaves oil-change questions to the model", () => {
 test("includes the official meaning of a catalog code", () => {
   const guide = explainFaultCode("P0133");
   assert.equal(guide.official, "Oxygen Sensor Circuit Slow Response (Bank1, Sensor1)");
-  assert.match(guide.summary, /Oxygen Sensor Circuit Slow Response/);
+  assert.match(guide.summary, /حساس الأكسجين/);
+  assert.doesNotMatch(guide.summary, /Oxygen Sensor/);
 });
 
 test("answers a misfire phrased as تقطع", () => {
@@ -107,8 +109,7 @@ test("does not treat a missing voltage reading as a weak charge", () => {
     }],
   });
   assert.ok(reply);
-  assert.match(reply.answer, /الدوران 1726/);
-  assert.doesNotMatch(reply.answer, /الجهد أثناء الدوران منخفض/);
+  assert.doesNotMatch(reply.answer, /الجهد المحفوظ|الجهد أثناء الدوران منخفض|الدوران 1726/);
 });
 
 test("answers a general electrical fault with the inspection order", () => {

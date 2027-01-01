@@ -525,12 +525,10 @@ export function explainFaultCode(code, extra = {}) {
     severity: extra.severity || "medium",
   };
 
-  const officialBit = official && !String(base.summary).includes(official) ? ` المعنى الفني: ${official}.` : "";
-  const kindBit = ` النوع: ${faultKind(normalized, official)}.`;
   const readingBit = readingNote(normalized, extra.telemetry);
   const summary = storedCauses.length
-    ? `${base.summary}${officialBit}${kindBit}${readingBit} الأسباب المسجلة: ${storedCauses.join("، ")}.`
-    : `${base.summary}${officialBit}${kindBit}${readingBit}`;
+    ? `${base.summary}${readingBit} الأسباب المسجلة: ${storedCauses.join("، ")}.`
+    : `${base.summary}${readingBit}`;
 
   return {
     code: normalized,
@@ -547,7 +545,7 @@ export function explainFaultCode(code, extra = {}) {
 
 export function formatFaultGuideLine(fault) {
   const guide = explainFaultCode(fault.code, fault);
-  return `- ${guide.code}: ${guide.title}. ${guide.summary} القيادة: ${guide.drive} الحل: ${guide.actions.join(" ثم ")}`;
+  return `- ${guide.code}: ${guide.title}. ${guide.summary} ${guide.drive} ${guide.actions[0] || ""}`.trim();
 }
 
 export function formatAskedCodeGuide(message) {
@@ -566,11 +564,34 @@ function result(answer, severity, canContinueDriving, causes, actions) {
     answer,
     severity,
     canContinueDriving,
-    possibleCauses: causes.slice(0, 5),
-    recommendations: actions.slice(0, 5),
+    possibleCauses: causes.slice(0, 3),
+    recommendations: actions.slice(0, 3),
     requiredData: [],
-    disclaimer: "هذا شرح من أكواد القطعة وبيانات سيارتك. إذا العرض مستمر، الفني يتأكد على السيارة.",
+    disclaimer: "إذا العرض مستمر، خل الفني يشوف السيارة.",
   };
+}
+
+function spokenCode(guide, name) {
+  const next = guide.actions[0] ? ` ${guide.actions[0]}` : "";
+  const drive = /أوقف|لا تكمل|لا تعتمد|وقف/.test(guide.drive) ? ` ${guide.drive}` : "";
+  return `${name}: ${guide.code} يعني ${guide.title}. ${guide.summary}${next}${drive}`.replace(/\s+/g, " ").trim();
+}
+
+function relevantReading(vehicle, text) {
+  const telemetry = vehicle?.telemetry;
+  if (!telemetry) return "";
+  const voltage = finiteReading(telemetry.batteryV);
+  const coolant = finiteReading(telemetry.coolantTemp);
+  const rpm = finiteReading(telemetry.rpm) ?? 0;
+  if (/شحن|دينمو|بطاري|أنوار|انوار|تطفي|كهرب/.test(text) && voltage != null) {
+    if (rpm > 400 && voltage < 13.4) return ` الجهد المحفوظ ${voltage} والمحرك شغال، وهذا ضعيف.`;
+    if (!(rpm > 400) && voltage < 12.2) return ` الجهد المحفوظ ${voltage} والمحرك واقف، والبطارية ضعيفة.`;
+    return ` الجهد المحفوظ ${voltage} فولت.`;
+  }
+  if (/حرار|سخون|رديتر/.test(text) && coolant != null) {
+    return coolant >= 110 ? ` الحرارة المحفوظة ${coolant}، وهي عالية.` : ` الحرارة المحفوظة ${coolant}.`;
+  }
+  return "";
 }
 
 function asksAboutFaults(message) {
@@ -616,9 +637,7 @@ export function localFaultAnswer(message, snapshot) {
 
   if (codes.length) {
     const guides = codes.slice(0, 4).map((code) => explainFaultCode(code, { telemetry: primary?.telemetry }));
-    const answer = guides
-      .map((guide) => `${guide.code} على ${name}: ${guide.title}. ${guide.summary} القيادة: ${guide.drive} الحل: ${guide.actions.join(" ثم ")}.`)
-      .join(" ");
+    const answer = guides.map((guide) => spokenCode(guide, name)).join(" ");
     const worst = guides.some((guide) => guide.severity === "high" || guide.severity === "critical") ? "high" : "medium";
     return result(
       answer,
@@ -630,8 +649,8 @@ export function localFaultAnswer(message, snapshot) {
   }
 
   if (symptom) {
-    const reading = primary ? ` ${telemetrySummary(primary)}` : "";
-    return result(`${name}: ${symptom.answer}${reading}`, symptom.severity, symptom.canContinueDriving, symptom.causes, symptom.actions);
+    const reading = primary ? relevantReading(primary, text) : "";
+    return result(`${symptom.answer}${reading}`, symptom.severity, symptom.canContinueDriving, symptom.causes, symptom.actions);
   }
 
   if (!vehicles.length) {
@@ -647,15 +666,11 @@ export function localFaultAnswer(message, snapshot) {
   const blocks = vehicles.map((vehicle) => {
     const faults = Array.isArray(vehicle.faults) ? vehicle.faults : [];
     if (!faults.length) {
-      return `${vehicleName(vehicle)}: ما فيه أكواد أعطال نشطة مسجلة من القطعة. ${telemetrySummary(vehicle)} إذا لمبة المكينة طافية، السيارة ما سجلت كود حاليًا. إذا اللمبة شغالة أو فيه عرض ميكانيكي أو كهربائي، صف العرض: حرارة، تقطيع، ضعف تشغيل، شحن، فرامل، أو صوت.`;
+      return `${vehicleName(vehicle)} ما فيها أكواد نشطة. إذا اللمبة شغالة أو فيه صوت أو حرارة أو تقطيع، قل لي وش يصير.`;
     }
     return faults
-      .slice(0, 6)
-      .map((fault) => {
-        const guide = explainFaultCode(fault.code, { ...fault, telemetry: vehicle.telemetry });
-        const status = fault.status === "pending" ? "معلّق" : "نشط";
-        return `${vehicleName(vehicle)} فيها ${guide.code} (${status}): ${guide.title}. ${guide.summary} القيادة: ${guide.drive} الحل: ${guide.actions.join(" ثم ")}.`;
-      })
+      .slice(0, 3)
+      .map((fault) => spokenCode(explainFaultCode(fault.code, { ...fault, telemetry: vehicle.telemetry }), vehicleName(vehicle)))
       .join(" ");
   });
 

@@ -75,16 +75,8 @@ router.get(
   },
 );
 
-function formatAssistantReply(result: { answer: string; possibleCauses: string[]; recommendations: string[]; disclaimer: string }) {
-  const sections = [result.answer.trim()];
-  if (result.possibleCauses.length) {
-    sections.push(`الأسباب المحتملة:\n${result.possibleCauses.map((item) => `• ${item}`).join("\n")}`);
-  }
-  if (result.recommendations.length) {
-    sections.push(`التوصية:\n${result.recommendations.map((item) => `• ${item}`).join("\n")}`);
-  }
-  if (result.disclaimer.trim()) sections.push(result.disclaimer.trim());
-  return sections.join("\n\n");
+function formatAssistantReply(result: { answer: string }) {
+  return result.answer.trim();
 }
 
 function sendAiError(
