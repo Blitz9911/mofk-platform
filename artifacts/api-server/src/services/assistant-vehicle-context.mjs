@@ -5,6 +5,7 @@ import {
   serviceLabelAr,
 } from "./maintenance-recommendations.mjs";
 import { formatFaultGuideLine } from "./fault-guide.mjs";
+import { findOdometerConflicts } from "./odometer-consistency.mjs";
 
 const STATUS_AR = {
   overdue: "متأخرة",
@@ -112,9 +113,34 @@ export function formatAssistantVehicleContext(snapshot) {
     if (!maintenanceLines.length) maintenanceLines.push("- لا توجد صيانة متأخرة أو قريبة.");
     if (laterCount) maintenanceLines.push(`- بنود مجدولة بعيدة بلا سجل مكتمل: ${laterCount}`);
     const odometer = vehicle.odometerKm ?? vehicle.odometer_km;
+    const fuel = Array.isArray(vehicle.fuel) ? vehicle.fuel : [];
+    const maintenanceLogs = Array.isArray(vehicle.maintenanceLogs) ? vehicle.maintenanceLogs : [];
+    const readings = [
+      ...maintenanceLogs.map((log) => ({
+        km: log.doneAtKm ?? log.done_at_km,
+        at: log.doneAt || log.done_at,
+        source: "صيانة",
+      })),
+      ...fuel.map((row) => ({
+        km: row.odometerKm ?? row.odometer_km,
+        at: row.filledAt || row.filled_at,
+        source: "بنزين",
+      })),
+    ];
+    const conflicts = findOdometerConflicts(readings);
+    const fuelLines = fuel.length
+      ? fuel.slice(0, 4).map((row) => `- تعبئة عند ${row.odometerKm ?? row.odometer_km} كم`)
+      : ["- لا توجد تعبئات بنزين مسجلة."];
+    const conflictLines = conflicts.length
+      ? conflicts.map((item) => `- قراءة غلط: ${item.error}`)
+      : ["- قراءات العداد متسقة."];
     return [
       `المركبة: ${vehicleTitle(vehicle)}`,
       `العداد: ${odometer ?? "غير مسجل"} كم`,
+      "قراءات البنزين:",
+      ...fuelLines,
+      "مراجعة قراءات العداد:",
+      ...conflictLines,
       "الأعطال النشطة:",
       ...faultLines,
       "الصيانة حسب بيانات المركبة:",
@@ -135,6 +161,27 @@ function maintenanceResult(answer, recommendations) {
     requiredData: [],
     disclaimer: "الموعد حسب بيانات المركبة المسجلة.",
   };
+}
+
+export function localOdometerAnswer(message, snapshot) {
+  const text = String(message || "").trim();
+  if (!text || !/عداد|ممشى|قراءة العداد/.test(text)) return null;
+  const vehicles = Array.isArray(snapshot?.vehicles) ? snapshot.vehicles : [];
+  const blocks = vehicles.map((vehicle) => {
+    const odometer = vehicle.odometerKm ?? vehicle.odometer_km;
+    const fuel = Array.isArray(vehicle.fuel) ? vehicle.fuel : [];
+    const maintenanceLogs = Array.isArray(vehicle.maintenanceLogs) ? vehicle.maintenanceLogs : [];
+    const conflicts = findOdometerConflicts([
+      ...maintenanceLogs.map((log) => ({ km: log.doneAtKm ?? log.done_at_km, at: log.doneAt || log.done_at, source: "صيانة" })),
+      ...fuel.map((row) => ({ km: row.odometerKm ?? row.odometer_km, at: row.filledAt || row.filled_at, source: "بنزين" })),
+    ]);
+    if (!conflicts.length) {
+      return `${vehicleTitle(vehicle)}: العداد الحالي ${odometer ?? "غير مسجل"} كم، والقراءات المسجلة متسقة.`;
+    }
+    return `${vehicleTitle(vehicle)}: فيه قراءة عداد غلط. ${conflicts[0].error}`;
+  });
+  if (!blocks.length) return null;
+  return maintenanceResult(blocks.join("\n"), ["راجع قراءة العداد قبل الاعتماد على الصيانة أو صرفية البنزين."]);
 }
 
 export function localMaintenanceAnswer(message, snapshot) {

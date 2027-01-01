@@ -32,6 +32,7 @@ import {
   maintenanceIdempotencyKey,
   resolveMaintenanceRule,
 } from "./vehicle-health-engine.mjs";
+import { checkOdometerConsistency } from "./odometer-consistency.mjs";
 
 function toIso(value: Date | string | null | undefined) {
   if (!value) return null;
@@ -294,6 +295,15 @@ export async function logCompletedMaintenance(input: {
 
   const doneAt = new Date(input.doneAt);
   const doneAtKm = input.doneAtKm == null ? vehicle.odometerKm : Number(input.doneAtKm);
+  const odometerCheck = checkOdometerConsistency({
+    previousKm: vehicle.odometerKm,
+    nextKm: doneAtKm,
+    previousAt: vehicle.createdAt,
+    nextAt: doneAt,
+  });
+  if (!odometerCheck.ok) {
+    return { ok: false as const, status: 400 as const, error: odometerCheck.error };
+  }
   const idempotencyKey =
     input.idempotencyKey ||
     maintenanceIdempotencyKey({

@@ -43,6 +43,15 @@ declare module "*.mjs" {
   export function buildMaintenanceRecommendation(input?: Record<string, unknown>): any;
   export function predictAssistantMaintenance(vehicle: Record<string, unknown>, logs?: Array<Record<string, unknown>>, now?: Date): any[];
   export function formatAssistantVehicleContext(snapshot: { vehicles?: Array<Record<string, unknown>> }): string;
+  export function localOdometerAnswer(message: string, snapshot: { vehicles?: Array<Record<string, unknown>> }): {
+    answer: string;
+    severity: "none" | "low" | "medium" | "high" | "critical";
+    canContinueDriving: boolean | null;
+    possibleCauses: string[];
+    recommendations: string[];
+    requiredData: string[];
+    disclaimer: string;
+  } | null;
   export function localMaintenanceAnswer(message: string, snapshot: { vehicles?: Array<Record<string, unknown>> }): {
     answer: string;
     severity: "none" | "low" | "medium" | "high" | "critical";
@@ -52,7 +61,9 @@ declare module "*.mjs" {
     requiredData: string[];
     disclaimer: string;
   } | null;
-  export function formatAskedCodeGuide(message: string): string;
+  export function checkOdometerConsistency(input?: Record<string, unknown>): { ok: true; km: number } | { ok: false; error: string };
+  export function findOdometerConflicts(readings?: Array<Record<string, unknown>>): Array<Record<string, unknown>>;
+  export function formatAskedCodeGuide(message: string): string
   export function localFaultAnswer(message: string, snapshot: { vehicles?: Array<Record<string, unknown>> }): {
     answer: string;
     severity: "none" | "low" | "medium" | "high" | "critical";

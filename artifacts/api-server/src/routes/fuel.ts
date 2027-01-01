@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db, fuelLogsTable, vehiclesTable } from "@workspace/db";
 import { z } from "zod";
+import { checkOdometerConsistency } from "../services/odometer-consistency.mjs";
 
 const router: IRouter = Router();
 
@@ -235,12 +236,23 @@ router.post("/fuel", async (req, res): Promise<void> => {
   const { vehicleId, filledAt, odometerKm, liters, pricePerLiterSar, fuelGrade, stationNameAr, isFull, notes } = body.data;
 
   // Verify ownership
-  const v = await db.select({ id: vehiclesTable.id })
+  const v = await db.select({ id: vehiclesTable.id, odometerKm: vehiclesTable.odometerKm, createdAt: vehiclesTable.createdAt })
     .from(vehiclesTable)
     .where(and(eq(vehiclesTable.id, vehicleId), eq(vehiclesTable.userId, req.userId)))
     .limit(1);
   if (v.length === 0) {
     res.status(403).json({ error: "غير مصرح" });
+    return;
+  }
+
+  const odometerCheck = checkOdometerConsistency({
+    previousKm: v[0].odometerKm,
+    nextKm: odometerKm,
+    previousAt: v[0].createdAt,
+    nextAt: filledAt || new Date(),
+  });
+  if (!odometerCheck.ok) {
+    res.status(400).json({ error: odometerCheck.error });
     return;
   }
 

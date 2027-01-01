@@ -6,7 +6,7 @@ import { z } from "zod";
 import { logger } from "../lib/logger";
 import { MofkAiError, generateMofkAiAnswer } from "../services/mofk-ai";
 import { loadAssistantVehicleSnapshot } from "../services/assistant-vehicle-context";
-import { formatAssistantVehicleContext, localMaintenanceAnswer } from "../services/assistant-vehicle-context.mjs";
+import { formatAssistantVehicleContext, localMaintenanceAnswer, localOdometerAnswer } from "../services/assistant-vehicle-context.mjs";
 import { formatAskedCodeGuide, localFaultAnswer } from "../services/fault-guide.mjs";
 import { persistEvaluation } from "./recommendations";
 
@@ -31,7 +31,9 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
 
   try {
     const snapshot = await loadAssistantVehicleSnapshot(req.userId);
-    const local = localFaultAnswer(body.data.message, snapshot) ?? localMaintenanceAnswer(body.data.message, snapshot);
+    const local = localFaultAnswer(body.data.message, snapshot)
+      ?? localOdometerAnswer(body.data.message, snapshot)
+      ?? localMaintenanceAnswer(body.data.message, snapshot);
     const result = local ?? await generateMofkAiAnswer(body.data.message, {
       vehicleContext: [formatAssistantVehicleContext(snapshot), formatAskedCodeGuide(body.data.message)]
         .filter(Boolean)

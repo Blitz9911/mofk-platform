@@ -2,6 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import {
   db,
   dtcCodesTable,
+  fuelLogsTable,
   maintenanceLogsTable,
   vehiclesTable,
 } from "@workspace/db";
@@ -30,7 +31,7 @@ export async function loadAssistantVehicleSnapshot(userId: string) {
   }
 
   const vehicleIds = vehicles.map((vehicle) => vehicle.id);
-  const [faultRows, logRows] = await Promise.all([
+  const [faultRows, logRows, fuelRows] = await Promise.all([
     db
       .select({
         vehicleId: dtcCodesTable.vehicleId,
@@ -60,6 +61,20 @@ export async function loadAssistantVehicleSnapshot(userId: string) {
         ),
       )
       .orderBy(desc(maintenanceLogsTable.doneAt)),
+    db
+      .select({
+        vehicleId: fuelLogsTable.vehicleId,
+        odometerKm: fuelLogsTable.odometerKm,
+        filledAt: fuelLogsTable.filledAt,
+      })
+      .from(fuelLogsTable)
+      .where(
+        and(
+          inArray(fuelLogsTable.vehicleId, vehicleIds),
+          eq(fuelLogsTable.userId, userId),
+        ),
+      )
+      .orderBy(desc(fuelLogsTable.filledAt)),
   ]);
 
   return {
@@ -76,9 +91,22 @@ export async function loadAssistantVehicleSnapshot(userId: string) {
           actionReasonAr: fault.actionReasonAr,
         }));
       const logs = logRows.filter((log) => log.vehicleId === vehicle.id);
+      const fuel = fuelRows
+        .filter((row) => row.vehicleId === vehicle.id)
+        .slice(0, 8)
+        .map((row) => ({
+          odometerKm: row.odometerKm,
+          filledAt: row.filledAt,
+        }));
       return {
         ...vehicle,
         faults,
+        fuel,
+        maintenanceLogs: logs.map((log) => ({
+          serviceType: log.serviceType,
+          doneAtKm: log.doneAtKm,
+          doneAt: log.doneAt,
+        })),
         maintenance: predictAssistantMaintenance(vehicle, logs),
       };
     }),
