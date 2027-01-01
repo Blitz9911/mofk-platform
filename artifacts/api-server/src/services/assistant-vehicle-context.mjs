@@ -4,6 +4,7 @@ import {
   computeScheduleStatus,
   serviceLabelAr,
 } from "./maintenance-recommendations.mjs";
+import { formatFaultGuideLine } from "./fault-guide.mjs";
 
 const STATUS_AR = {
   overdue: "متأخرة",
@@ -102,16 +103,14 @@ export function formatAssistantVehicleContext(snapshot) {
     const faults = Array.isArray(vehicle.faults) ? vehicle.faults : [];
     const maintenance = Array.isArray(vehicle.maintenance) ? vehicle.maintenance : [];
     const faultLines = faults.length
-      ? faults.map((fault) => {
-          const code = fault.code || "بدون رمز";
-          const description = fault.descriptionAr || fault.description_ar || "بدون وصف مسجل";
-          const severity = fault.severity ? `، الخطورة ${fault.severity}` : "";
-          return `- ${code}: ${description}${severity}`;
-        })
-      : ["- لا توجد أكواد أعطال نشطة مسجلة."];
-    const maintenanceLines = maintenance.length
-      ? maintenance.map(maintenanceLine)
-      : ["- لا توجد بنود صيانة محسوبة لهذه المركبة."];
+      ? faults.map((fault) => formatFaultGuideLine(fault))
+      : ["- لا توجد أكواد أعطال نشطة مسجلة من القطعة."];
+    const dueMaintenance = maintenance.filter((item) => item.scheduleStatus === "overdue" || item.scheduleStatus === "upcoming");
+    const laterCount = maintenance.filter((item) => item.scheduleStatus === "scheduled").length;
+    const maintenanceLines = dueMaintenance.length
+      ? dueMaintenance.slice(0, 8).map(maintenanceLine)
+      : ["- لا توجد صيانة متأخرة أو قريبة."];
+    if (laterCount) maintenanceLines.push(`- بنود مجدولة بعيدة: ${laterCount}`);
     const odometer = vehicle.odometerKm ?? vehicle.odometer_km;
     return [
       `المركبة: ${vehicleTitle(vehicle)}`,

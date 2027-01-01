@@ -12,7 +12,7 @@ import {
 
 const ACTIVE_FAULT_STATUSES = new Set(["active", "open", "pending"]);
 
-export async function loadAssistantVehicleContext(userId: string): Promise<string> {
+export async function loadAssistantVehicleSnapshot(userId: string) {
   const vehicles = await db
     .select({
       id: vehiclesTable.id,
@@ -26,7 +26,7 @@ export async function loadAssistantVehicleContext(userId: string): Promise<strin
     .where(eq(vehiclesTable.userId, userId));
 
   if (!vehicles.length) {
-    return formatAssistantVehicleContext({ vehicles: [] });
+    return { vehicles: [] };
   }
 
   const vehicleIds = vehicles.map((vehicle) => vehicle.id);
@@ -38,6 +38,9 @@ export async function loadAssistantVehicleContext(userId: string): Promise<strin
         status: dtcCodesTable.status,
         severity: dtcCodesTable.severity,
         descriptionAr: dtcCodesTable.descriptionAr,
+        descriptionEn: dtcCodesTable.descriptionEn,
+        possibleCauses: dtcCodesTable.possibleCauses,
+        actionReasonAr: dtcCodesTable.actionReasonAr,
       })
       .from(dtcCodesTable)
       .where(inArray(dtcCodesTable.vehicleId, vehicleIds))
@@ -59,7 +62,7 @@ export async function loadAssistantVehicleContext(userId: string): Promise<strin
       .orderBy(desc(maintenanceLogsTable.doneAt)),
   ]);
 
-  return formatAssistantVehicleContext({
+  return {
     vehicles: vehicles.map((vehicle) => {
       const faults = faultRows
         .filter((fault) => fault.vehicleId === vehicle.id && ACTIVE_FAULT_STATUSES.has(String(fault.status || "").toLowerCase()))
@@ -68,6 +71,9 @@ export async function loadAssistantVehicleContext(userId: string): Promise<strin
           code: fault.code,
           severity: fault.severity,
           descriptionAr: fault.descriptionAr,
+          descriptionEn: fault.descriptionEn,
+          possibleCauses: fault.possibleCauses,
+          actionReasonAr: fault.actionReasonAr,
         }));
       const logs = logRows.filter((log) => log.vehicleId === vehicle.id);
       return {
@@ -76,5 +82,9 @@ export async function loadAssistantVehicleContext(userId: string): Promise<strin
         maintenance: predictAssistantMaintenance(vehicle, logs),
       };
     }),
-  });
+  };
+}
+
+export async function loadAssistantVehicleContext(userId: string): Promise<string> {
+  return formatAssistantVehicleContext(await loadAssistantVehicleSnapshot(userId));
 }
