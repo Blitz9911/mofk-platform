@@ -34,16 +34,27 @@ router.post("/ai/chat", async (req, res): Promise<void> => {
     const local = localFaultAnswer(body.data.message, snapshot)
       ?? localOdometerAnswer(body.data.message, snapshot)
       ?? localMaintenanceAnswer(body.data.message, snapshot);
-    const result = local ?? await generateMofkAiAnswer(body.data.message, {
-      vehicleContext: [formatAssistantVehicleContext(snapshot), formatAskedCodeGuide(body.data.message)]
-        .filter(Boolean)
-        .join("\n\n"),
-    });
-    res.json({
-      success: true,
-      reply: formatAssistantReply(result),
-      data: result,
-    });
+    const vehicleContext = [
+      formatAssistantVehicleContext(snapshot),
+      formatAskedCodeGuide(body.data.message),
+      local ? `حقائق مؤكدة من بيانات السيارة، لا تخالفها ولا تغيّر الأرقام:\n${local.answer}` : "",
+    ].filter(Boolean).join("\n\n");
+
+    try {
+      const result = await generateMofkAiAnswer(body.data.message, { vehicleContext });
+      res.json({
+        success: true,
+        reply: formatAssistantReply(result),
+        data: result,
+      });
+    } catch (error) {
+      if (!local) throw error;
+      res.json({
+        success: true,
+        reply: formatAssistantReply(local),
+        data: local,
+      });
+    }
   } catch (error) {
     sendAiError(res, error, body.data.message.length, (req as { id?: string }).id);
   }
