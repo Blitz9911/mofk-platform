@@ -161,7 +161,7 @@ const SYMPTOMS = [
     canContinueDriving: false,
   },
   {
-    test: /تقطيع|يرجف|يهتز|احتراق|بواجي|كويل/,
+    test: /تقطيع|تقطع|يقطع|تقطّع|يرجف|يهتز|احتراق|بواجي|كويل/,
     title: "تقطيع المحرك",
     answer: "تقطيع المحرك غالبًا من بواجي أو كويل أو بخاخ أو تسريب هواء. إذا لمبة المكينة تومض أوقف السيارة لأن الاحتراق غير المنتظم يضر المحول الحفاز. إذا اللمبة ثابتة، مشي قصير بدون ضغط، وابدأ بفحص البواجي والكويل.",
     causes: ["بواجي مستهلكة", "كويل ضعيف", "بخاخ أو تسريب هواء"],
@@ -259,10 +259,15 @@ export function explainFaultCode(code, extra = {}) {
     severity: extra.severity || "medium",
   };
 
+  const officialBit = official && !String(base.summary).includes(official) ? ` المعنى الفني: ${official}.` : "";
+  const summary = storedCauses.length
+    ? `${base.summary}${officialBit} الأسباب المسجلة: ${storedCauses.join("، ")}.`
+    : `${base.summary}${officialBit}`;
+
   return {
     code: normalized,
     title: storedTitle || base.title,
-    summary: storedCauses.length ? `${base.summary} الأسباب المسجلة: ${storedCauses.join("، ")}.` : base.summary,
+    summary,
     drive: base.drive,
     actions: storedAction ? [storedAction, ...base.actions].slice(0, 3) : base.actions,
     official,
@@ -273,8 +278,7 @@ export function explainFaultCode(code, extra = {}) {
 
 export function formatFaultGuideLine(fault) {
   const guide = explainFaultCode(fault.code, fault);
-  const official = guide.official ? ` الوصف الفني: ${guide.official}.` : "";
-  return `- ${guide.code}: ${guide.title}. ${guide.summary}${official} القيادة: ${guide.drive} الحل: ${guide.actions.join(" ")}`;
+  return `- ${guide.code}: ${guide.title}. ${guide.summary} القيادة: ${guide.drive} الحل: ${guide.actions.join(" ")}`;
 }
 
 export function formatAskedCodeGuide(message) {

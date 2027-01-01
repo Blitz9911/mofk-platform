@@ -43,6 +43,15 @@ declare module "*.mjs" {
   export function buildMaintenanceRecommendation(input?: Record<string, unknown>): any;
   export function predictAssistantMaintenance(vehicle: Record<string, unknown>, logs?: Array<Record<string, unknown>>, now?: Date): any[];
   export function formatAssistantVehicleContext(snapshot: { vehicles?: Array<Record<string, unknown>> }): string;
+  export function localMaintenanceAnswer(message: string, snapshot: { vehicles?: Array<Record<string, unknown>> }): {
+    answer: string;
+    severity: "none" | "low" | "medium" | "high" | "critical";
+    canContinueDriving: boolean | null;
+    possibleCauses: string[];
+    recommendations: string[];
+    requiredData: string[];
+    disclaimer: string;
+  } | null;
   export function formatAskedCodeGuide(message: string): string;
   export function localFaultAnswer(message: string, snapshot: { vehicles?: Array<Record<string, unknown>> }): {
     answer: string;

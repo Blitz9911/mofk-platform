@@ -124,3 +124,61 @@ export function formatAssistantVehicleContext(snapshot) {
 
   return blocks.join("\n\n");
 }
+
+function maintenanceResult(answer, recommendations) {
+  return {
+    answer,
+    severity: "low",
+    canContinueDriving: true,
+    possibleCauses: [],
+    recommendations,
+    requiredData: [],
+    disclaimer: "الموعد حسب بيانات المركبة المسجلة.",
+  };
+}
+
+export function localMaintenanceAnswer(message, snapshot) {
+  const text = String(message || "").trim();
+  if (!text || !/زيت|صيانة|موعد|تغيير/.test(text)) return null;
+  if (/عطل|أعطال|اعطال|كود|أكواد|اكواد|لمبة|حرار|تقطع|تقطيع/.test(text)) return null;
+
+  const vehicles = Array.isArray(snapshot?.vehicles) ? snapshot.vehicles : [];
+  if (!vehicles.length) {
+    return maintenanceResult(
+      "ما فيه مركبة مسجلة في الحساب. أضف السيارة عشان أحدد مواعيد الصيانة من عدادها وسجلها.",
+      ["أضف المركبة."],
+    );
+  }
+
+  const oilOnly = /زيت/.test(text) && !/صيانة|الصيانات/.test(text);
+  const blocks = vehicles.map((vehicle) => {
+    const name = vehicleTitle(vehicle);
+    const odometer = vehicle.odometerKm ?? vehicle.odometer_km ?? "غير مسجل";
+    const maintenance = Array.isArray(vehicle.maintenance) ? vehicle.maintenance : [];
+    if (oilOnly) {
+      const oil = maintenance.find((item) => item.serviceType === "oil_change");
+      if (!oil || oil.nextDueKm == null) {
+        return `${name}: ما قدرت أحسب موعد الزيت من بيانات العداد.`;
+      }
+      const remaining = oil.remainingKm == null
+        ? ""
+        : oil.remainingKm < 0
+          ? `متأخر ${Math.abs(oil.remainingKm)} كم`
+          : `متبقي ${oil.remainingKm} كم`;
+      const last = oil.assumedBaseline || oil.lastDoneKm == null
+        ? "ما فيه سجل تغيير زيت مكتمل."
+        : `آخر تغيير مسجل عند ${oil.lastDoneKm} كم.`;
+      return `${name}: غيّر الزيت عند ${oil.nextDueKm} كم. العداد الآن ${odometer} كم${remaining ? `، ${remaining}` : ""}. ${last}`;
+    }
+
+    const due = maintenance.filter((item) => item.scheduleStatus === "overdue" || item.scheduleStatus === "upcoming");
+    const logged = maintenance.filter((item) => item.scheduleStatus === "scheduled" && !item.assumedBaseline);
+    const lines = [...due, ...logged].slice(0, 8).map((item) => maintenanceLine(item).replace(/^- /, ""));
+    return `${name}، العداد ${odometer} كم:\n${lines.join("\n") || "ما فيه صيانة متأخرة أو قريبة."}`;
+  });
+
+  return maintenanceResult(
+    blocks.join("\n\n"),
+    oilOnly ? ["التزم بموعد تغيير الزيت المحسوب من سجل سيارتك."] : ["نفّذ البنود المتأخرة أولًا."],
+  );
+}

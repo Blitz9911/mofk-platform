@@ -49,3 +49,17 @@ test("leaves oil-change questions to the model", () => {
     null,
   );
 });
+
+test("includes the official meaning of a catalog code", () => {
+  const guide = explainFaultCode("P0133");
+  assert.equal(guide.official, "Oxygen Sensor Circuit Slow Response (Bank1, Sensor1)");
+  assert.match(guide.summary, /Oxygen Sensor Circuit Slow Response/);
+});
+
+test("answers a misfire phrased as تقطع", () => {
+  const reply = localFaultAnswer("السيارة تقطع وش الحل؟", {
+    vehicles: [{ make: "هوندا", model: "سيفيك", year: 2021, faults: [] }],
+  });
+  assert.ok(reply);
+  assert.match(reply.answer, /بواجي/);
+});

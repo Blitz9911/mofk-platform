@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   formatAssistantVehicleContext,
+  localMaintenanceAnswer,
   predictAssistantMaintenance,
 } from "../src/services/assistant-vehicle-context.mjs";
 
@@ -46,6 +47,16 @@ test("formats recorded faults and upcoming maintenance for the assistant", () =>
   assert.match(text, /فحص الفرامل: متأخرة/);
   assert.match(text, /تغيير الزيت: مجدولة/);
   assert.match(text, /بنود مجدولة بعيدة/);
+});
+
+test("answers the oil due date from the logged service", () => {
+  const maintenance = predictAssistantMaintenance(civic, logs, new Date("2026-12-31T00:00:00.000Z"));
+  const reply = localMaintenanceAnswer("متى أغيّر الزيت؟", {
+    vehicles: [{ ...civic, faults: [], maintenance }],
+  });
+  assert.ok(reply);
+  assert.match(reply.answer, /54989/);
+  assert.match(reply.answer, /44989/);
 });
 
 test("says when the account has no vehicles", () => {
